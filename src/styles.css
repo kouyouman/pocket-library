@@ -174,3 +174,7 @@ footer p { font-size: 10px; line-height: 1.9; margin-top: 12px; max-width: 740px
 .body-preview .tcy { text-combine-upright: all; -webkit-text-combine: horizontal; }
 
 .remote-episodes label > span { min-width: 0; overflow-wrap: anywhere; }
+
+.pdf-settings { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line, #d9dbd3); }
+.pdf-settings summary { cursor: pointer; margin-bottom: .8rem; font-size: .875rem; }
+.pdf-settings > label { margin-bottom: .8rem; }

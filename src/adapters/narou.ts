@@ -5,8 +5,8 @@ export const narou: SourceAdapter = {
   id: 'narou', name: '小説家になろう', matches: u => /(^|\.)syosetu\.com$/.test(u.hostname),
   policyUrl: 'https://syosetu.com/helpcenter/helppage/helppageid/183',
   guidance: {
-    ja: '公式API以外による本文・目次の機械的な取得は禁止されています。URLからの取得は行いません。ご自身の原稿や許諾を得た本文・ファイルを取り込んでください。',
-    en: 'The service prohibits automated collection of full text and tables of contents outside its official APIs. No URL fetching is performed. Import your own writing or authorized text/files.',
+    ja: '作品ページで保存したPDFを「ファイル」から選ぶと、縦書き・横書きのEPUBに変換できます。TXT・HTMLにも対応しています。URLからの本文取得は行いません。',
+    en: 'Choose a PDF saved from the work page to create a vertical or horizontal EPUB. TXT and HTML are also supported. Full text is not fetched from URLs.',
   },
   extract: (s, f) => {
     if (f !== 'html') return passthrough(s);

@@ -37,3 +37,10 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+## PDF.js / pdfjs-dist
+
+PDF parsing uses Mozilla PDF.js (`pdfjs-dist` 5.6.205), licensed under Apache License 2.0.
+Source: https://github.com/mozilla/pdf.js
+The distribution license is copied to `dist/pdfjs/LICENSE` during build. CMap and standard-font directories are distributed with their included license notices. No PDF.js source is copied into application source files.

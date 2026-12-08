@@ -1,13 +1,13 @@
 {
   "name": "pocket-library",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
-    "build": "tsc -b && tsc -p worker/tsconfig.json && vite build && node scripts/build-sw.mjs",
+    "build": "tsc -b && tsc -p worker/tsconfig.json && vite build && node scripts/copy-pdf-assets.mjs && node scripts/build-sw.mjs",
     "preview": "vite preview --host 0.0.0.0",
-    "test": "npm run test:unit && npm run test:network",
+    "test": "npm run test:unit && npm run test:network && npm run test:pdf",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "check": "npm run test && npm run build",
@@ -15,13 +15,15 @@
     "test:network": "node --experimental-strip-types --test tests/network.node.ts tests/local-reader.node.mjs",
     "local:reader": "node --experimental-strip-types scripts/local-reader.mjs --open",
     "worker:dev": "wrangler dev --config worker/wrangler.jsonc --port 8787",
-    "worker:deploy": "wrangler deploy --config worker/wrangler.jsonc"
+    "worker:deploy": "wrangler deploy --config worker/wrangler.jsonc",
+    "test:pdf": "node --experimental-strip-types --test tests/pdf.node.ts"
   },
   "dependencies": {
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "jszip": "^3.10.1",
-    "marked": "^17.0.0"
+    "marked": "^17.0.0",
+    "pdfjs-dist": "5.6.205"
   },
   "devDependencies": {
     "@playwright/test": "^1.57.0",
@@ -37,6 +39,6 @@
     "wrangler": "^4.36.0"
   },
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.13.0"
   }
 }

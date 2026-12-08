@@ -53,7 +53,7 @@ test('URL guidance never retrieves remote novel bodies', async ({ page }) => {
   await page.getByRole('tab', { name: 'URL', exact: true }).click();
   await page.getByLabel('カクヨムの作品URL').fill('https://ncode.syosetu.com/n1234a/');
   await page.getByRole('button', { name: '対応方法を確認・出典を保存' }).click();
-  await expect(page.getByText('公式API以外による本文・目次の機械的な取得は禁止されています。', { exact: false })).toBeVisible();
+  await expect(page.getByText('作品ページで保存したPDFを', { exact: false })).toBeVisible();
   expect(external).toEqual([]);
 });
 
@@ -107,3 +107,30 @@ test('Kakuyomu URL → selected episode → vertical EPUB with ruby', async ({ p
   expect(await zip.file('EPUB/nav.xhtml')!.async('string')).not.toContain('第一話');
   expect(requested).toEqual([work, second]);
 });
+
+for (const input of ['vertical', 'horizontal']) {
+  test(`Japanese ${input} PDF → chapters → vertical and horizontal EPUB`, async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: /小説家になろう.*保存したPDF/ }).click();
+    await page.locator('#file-input').setInputFiles(`tests/fixtures/novel-${input}.pdf`);
+    await expect(page.getByLabel('作品名', { exact: true })).toHaveValue('星を読む');
+    await expect(page.getByLabel('著者名', { exact: true })).toHaveValue('テスト作者');
+    await expect(page.getByText('2 ページを取り込みました。', { exact: false })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^第1話/ })).toBeVisible();
+    for (const direction of ['vertical', 'horizontal']) {
+      await page.getByLabel('組み方向', { exact: true }).selectOption(direction);
+      await page.getByRole('button', { name: 'EPUBを生成 →', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'EPUBができました' })).toBeVisible();
+      const promise = page.waitForEvent('download');
+      await page.getByRole('button', { name: 'EPUBをダウンロード ↓', exact: true }).first().click();
+      const zip = await JSZip.loadAsync(await readFile((await (await promise).path())!));
+      expect(await zip.file('EPUB/styles.css')!.async('string')).toContain(`writing-mode: ${direction === 'vertical' ? 'vertical-rl' : 'horizontal-tb'}`);
+      const opf = await zip.file('EPUB/package.opf')!.async('string');
+      expect(opf).toContain(`page-progression-direction="${direction === 'vertical' ? 'rtl' : 'ltr'}"`);
+      const text = await zip.file('EPUB/text/chapter-1-1.xhtml')!.async('string');
+      expect(text).toContain(`これは${input === 'vertical' ? '縦' : '横'}書きの本文です。`);
+      expect(text).not.toContain('小説家になろう');
+      expect(await zip.file('EPUB/nav.xhtml')!.async('string')).toContain('第2話');
+    }
+  });
+}

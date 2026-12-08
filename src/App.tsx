@@ -8,6 +8,7 @@ import { plainText, renderContent } from './lib/content';
 import { makeCover } from './lib/cover';
 import { epubFilename, generateEpub } from './lib/epub';
 import { downloadBlob } from './lib/download';
+import PdfImportSettings, { defaultPdfSettings } from './components/PdfImportSettings';
 import SourcePicker from './components/SourcePicker';
 import KakuyomuImport from './components/KakuyomuImport';
 import type { ImportedKakuyomuBook } from './lib/kakuyomu-client';
@@ -24,6 +25,10 @@ export default function App() {
   const [view, setView] = useState<'editor' | 'library'>('editor');
   const [tab, setTab] = useState<'files' | 'paste' | 'url'>('url');
   const [source, setSource] = useState<SourceId>('kakuyomu');
+  const [pdfSettings, setPdfSettings] = useState(defaultPdfSettings);
+  const [pdfProgress, setPdfProgress] = useState<{ name: string; done: number; total: number }>();
+  const pdfController = useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => { pdfController.current?.abort(); }, []);
   const [encoding, setEncoding] = useState<Encoding>('auto');
   const [format, setFormat] = useState<Format>('text');
   const [paste, setPaste] = useState('');
@@ -97,21 +102,43 @@ export default function App() {
   }
   async function importFiles(files: FileList | null) {
     if (!files?.length) return;
-    setBusy('import'); setError('');
+    setBusy('import'); setError(''); setNotice('');
+    const controller = new AbortController(); pdfController.current = controller;
+    let pdfPages = 0; let pdfSkipped = 0;
     try {
       const all = Array.from(files);
       if (all.some(f => f.size > 15 * 1024 * 1024) || all.reduce((n, f) => n + f.size, 0) > 40 * 1024 * 1024) throw new Error('oversized');
       const results = [];
       for (const [index, file] of all.entries()) {
-        const fileFormat = formatForFile(file.name);
-        const content = decodeText(await file.arrayBuffer(), encoding);
-        const result = importContent(content, fileFormat, file.name.replace(/\.[^.]+$/, ''), source);
+        if (controller.signal.aborted) throw new DOMException('Cancelled', 'AbortError');
+        let result: ReturnType<typeof importContent>;
+        if (/\.pdf$/i.test(file.name)) {
+          setPdfProgress({ name: file.name, done: 0, total: 0 });
+          const { importPdf } = await import('./lib/pdf');
+          const imported = await importPdf(await file.arrayBuffer(), file.name.replace(/\.[^.]+$/, ''), source, {
+            direction: pdfSettings.direction, startPage: Number(pdfSettings.start), endPage: pdfSettings.end.trim() ? Number(pdfSettings.end) : undefined,
+            removeMargins: pdfSettings.removeMargins, signal: controller.signal,
+            onProgress: (done, total) => setPdfProgress({ name: file.name, done, total }),
+          });
+          pdfPages += imported.pdf.importedPages; pdfSkipped += imported.pdf.skippedPages; result = imported;
+        } else {
+          const fileFormat = formatForFile(file.name);
+          const content = decodeText(await file.arrayBuffer(), encoding);
+          result = importContent(content, fileFormat, file.name.replace(/\.[^.]+$/, ''), source);
+        }
         if (!result.title && index === 0) result.title = file.name.replace(/\.[^.]+$/, '');
         results.push(result);
       }
+      if (controller.signal.aborted) throw new DOMException('Cancelled', 'AbortError');
       append(results);
-    } catch (e) { setError(e instanceof Error && e.message === 'oversized' ? t.oversized : t.importFailed); }
-    finally { setBusy(null); if (fileRef.current) fileRef.current.value = ''; }
+      if (pdfPages) setNotice(`${pdfPages} ${t.pdfImported} ${pdfSkipped ? `${pdfSkipped} ${t.pdfSkipped} ` : ''}${t.pdfReview}`);
+    } catch (e) {
+      const code = e instanceof Error ? e.message : '';
+      const errors: Record<string, string> = { oversized: t.oversized, 'pdf-no-text': t.pdfNoText, 'pdf-password': t.pdfPassword, 'pdf-copy-restricted': t.pdfRestricted, 'pdf-page-range': t.pdfPageRange, 'pdf-invalid': t.pdfInvalid, 'pdf-too-large': t.pdfTooLarge };
+      if (controller.signal.aborted) setNotice(t.pdfCancelled);
+      else setError(errors[code] || t.importFailed);
+    }
+    finally { setBusy(null); setPdfProgress(undefined); pdfController.current = undefined; if (fileRef.current) fileRef.current.value = ''; }
   }
   function importPaste() {
     try { if (!paste.trim()) throw new Error('empty-import'); append([importContent(paste, format, `${t.chapters} ${book.chapters.length + 1}`, source)]); setPaste(''); }
@@ -169,9 +196,9 @@ export default function App() {
       {view === 'library' ? <section className="library-view"><div className="section-heading"><div><span className="eyebrow">YOUR OWN COLLECTION</span><h1>{t.library}</h1></div><button className="primary" onClick={() => void newBook()}>＋ {t.newBook}</button></div><p className="muted library-note">{t.storageNote}</p>{!books.length ? <div className="empty-library"><BookIcon/><h2>{t.noBooks}</h2><button onClick={() => void newBook()}>{t.newBook} →</button></div> : <div className="book-grid">{books.map(item => <article className="library-book" key={item.id}><button className="mini-cover" onClick={() => openBook(item)} aria-label={`${t.open}: ${item.title || t.untitled}`}><span>POCKET LIBRARY</span><strong>{item.title || t.untitled}</strong><small>{item.author || t.unknownAuthor}</small></button><h2>{item.title || t.untitled}</h2><p>{item.chapters.length} {t.chapters} · {new Date(item.updatedAt).toLocaleDateString(locale)}</p><div><button onClick={() => openBook(item)}>{t.open} ↗</button><button className="text-button muted" onClick={() => void removeBook(item)}>{t.remove}</button></div></article>)}</div>}</section> : <>
         <div className="workspace-heading"><div><span className="eyebrow">A LITTLE SPACE FOR BIG STORIES</span><h1>{t.intro}</h1><p>{t.introSub}</p></div><button className="text-button" disabled={!ready || !!busy} onClick={() => void newBook()}>＋ {t.newBook}</button></div>
         <div className="workspace"><div className="editor-column">
-          <section className="panel import-panel" aria-labelledby="import-heading"><h2 id="import-heading" className="step-title">{t.step1}</h2><SourcePicker locale={locale} source={source} onSelect={value => { setSource(value); setTab('url'); }}/><div className="tabs" role="tablist" aria-label={t.step1}>{(['files', 'paste', 'url'] as const).map(value => <button key={value} id={`tab-${value}`} role="tab" aria-selected={tab === value} aria-controls={`panel-${value}`} className={tab === value ? 'active' : ''} onClick={() => setTab(value)}>{t[value]}</button>)}</div>
+          <section className="panel import-panel" aria-labelledby="import-heading"><h2 id="import-heading" className="step-title">{t.step1}</h2><SourcePicker locale={locale} source={source} onSelect={value => { setSource(value); setTab(value === 'narou' ? 'files' : 'url'); }}/><div className="tabs" role="tablist" aria-label={t.step1}>{(['files', 'paste', 'url'] as const).map(value => <button key={value} id={`tab-${value}`} role="tab" aria-selected={tab === value} aria-controls={`panel-${value}`} className={tab === value ? 'active' : ''} onClick={() => setTab(value)}>{t[value]}</button>)}</div>
             <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
-            {tab === 'files' && <><input ref={fileRef} id="file-input" type="file" accept=".txt,.html,.htm,.xhtml,.md,.markdown,text/plain,text/html,text/markdown" multiple onChange={e => void importFiles(e.target.files)} disabled={!ready || !!busy} className="visually-hidden"/><button className="file-drop" disabled={!ready || !!busy} onClick={() => fileRef.current?.click()}><span className="upload-icon" aria-hidden="true">↥</span><strong>{busy === 'import' ? t.importing : t.fileLabel}</strong><span>{t.fileHint}</span></button><p className="hint">{t.fileLimits}</p><div className="field-row"><label>{t.source}<select value={source} onChange={e => setSource(e.target.value as SourceId)}>{adapters.map(a => <option key={a.id} value={a.id}>{a.id === 'local' ? t.files : a.name}</option>)}</select></label><label>{t.encoding}<select value={encoding} onChange={e => setEncoding(e.target.value as Encoding)}><option value="auto">{t.auto}</option><option value="utf-8">UTF-8</option><option value="shift_jis">Shift_JIS</option><option value="utf-16le">UTF-16 LE</option><option value="utf-16be">UTF-16 BE</option><option value="windows-1252">Windows-1252</option></select></label></div></>}
+            {tab === 'files' && <><input ref={fileRef} id="file-input" type="file" accept=".pdf,application/pdf,.txt,.html,.htm,.xhtml,.md,.markdown,text/plain,text/html,text/markdown" multiple onChange={e => void importFiles(e.target.files)} disabled={!ready || !!busy} className="visually-hidden"/><button className="file-drop" disabled={!ready || !!busy} onClick={() => fileRef.current?.click()}><span className="upload-icon" aria-hidden="true">↥</span><strong>{busy === 'import' ? t.importing : t.fileLabel}</strong><span>{t.fileHint}</span></button><p className="hint">{t.fileLimits}</p><div className="field-row"><label>{t.source}<select value={source} onChange={e => setSource(e.target.value as SourceId)}>{adapters.map(a => <option key={a.id} value={a.id}>{a.id === 'local' ? t.files : a.name}</option>)}</select></label><label>{t.encoding}<select value={encoding} onChange={e => setEncoding(e.target.value as Encoding)}><option value="auto">{t.auto}</option><option value="utf-8">UTF-8</option><option value="shift_jis">Shift_JIS</option><option value="utf-16le">UTF-16 LE</option><option value="utf-16be">UTF-16 BE</option><option value="windows-1252">Windows-1252</option></select></label></div><PdfImportSettings locale={locale} value={pdfSettings} onChange={setPdfSettings} disabled={!!busy}/>{pdfProgress && <div className="import-progress" role="status"><span>{pdfProgress.name} · {pdfProgress.done} / {pdfProgress.total || '…'} {t.pdfPages}</span><progress aria-label={t.importing} max={pdfProgress.total || 1} value={pdfProgress.done}/><button className="text-button" onClick={() => pdfController.current?.abort()}>{t.pdfCancel}</button></div>}</>}
             {tab === 'paste' && <><div className="field-row"><label>{t.format}<select value={format} onChange={e => setFormat(e.target.value as Format)}>{(['text', 'html', 'markdown'] as const).map(f => <option key={f} value={f}>{t[f]}</option>)}</select></label><label>{t.source}<select value={source} onChange={e => setSource(e.target.value as SourceId)}>{adapters.map(a => <option key={a.id} value={a.id}>{a.id === 'local' ? t.files : a.name}</option>)}</select></label></div><label className="paste-label">{t.pasteLabel}<textarea value={paste} onChange={e => setPaste(e.target.value)} placeholder={t.pastePlaceholder} rows={7}/></label><button className="secondary full" disabled={!ready || !!busy || !paste.trim()} onClick={importPaste}>{t.import} ＋</button></>}
             {tab === 'url' && source === 'kakuyomu' && <KakuyomuImport locale={locale} url={urlInput} onUrlChange={value => { setUrlInput(value); try { const found = sourceForUrl(value); if (found.id !== 'kakuyomu') setSource(found.id); } catch { /* Keep editing partial URLs. */ } }} onImport={handleKakuyomuImport} disabled={!ready || !!busy}/>}
             {tab === 'url' && source !== 'kakuyomu' && <><form onSubmit={e => { e.preventDefault(); checkUrl(); }}><label>{t.urlLabel}<input type="url" value={urlInput} onChange={e => setUrlInput(e.target.value)} placeholder="https://…" inputMode="url" autoCapitalize="none" autoCorrect="off"/></label><button className="secondary full" type="submit">{locale === 'ja' ? '対応方法を確認・出典を保存' : 'Check source & save URL'} →</button></form><p className="hint">{t.urlHint}</p></>}
