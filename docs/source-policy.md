@@ -1,33 +1,36 @@
-# コンテンツソースと取得方針
+# コンテンツソースと取得範囲
 
-確認日：2026-12-08。ここでは公式の一次資料を確認した結果と、このMVPの実装判断を区別します。各作品の権利や利用可能な範囲は、利用者自身でも確認してください。
+確認・更新日：2026-12-09。各サイトの確認資料と、現在の実装範囲を記録します。
 
-| ソース | 公式資料から確認した内容 | このMVPの対応 |
+| ソース | 確認した公式資料・機能 | 現在の実装 |
 | --- | --- | --- |
-| 青空文庫 | 著作権の切れた作品は形式変換・ルビ注記変更等が認められる。保護期間中の作品には別の条件がある | 手動保存したTXT / HTMLを入力。Shift_JIS、ルビ、本文・書誌クレジット抽出に対応。URL取得は未実装 |
-| Project Gutenberg | 通常のサイトは人間の利用を前提とし、自動アクセスには指定された例外的取得手段がある。米国外の権利状態は保証しない | 通常ページの自動取得を実装しない。手動保存したTXT / HTMLを入力し、ライセンス表記を保持 |
-| 小説家になろう | 公式API以外の自動アクセスを禁止。公式ヘルプに本文・連載目次の機械取得を違反例として明記。API未提供データの機械取得も禁止 | 本文・目次とも取得しない。公式APIの書誌情報取得もMVPでは未実装。自己原稿・許諾済み入力のみ |
-| カクヨム | 利用規約の知的財産権・私的利用等の条件がある。今回、本文取得を許可する公開APIは確認できなかった | 自動取得の許可があるとは判断せず、自己原稿・許諾済み入力を扱う。規約があらゆる自動取得を一律禁止すると断定するものではない |
-| 一般Web | サイト・作品ごとに権利・規約・配信手段が異なる | 一括取得しない。利用可能なファイル / 本文を入力 |
+| カクヨム | 利用規約に私的利用、営利目的、権利表示、運営妨害等の条件がある。本文の公開APIは確認できていない。公式の作者向けバックアップあり | 今回の開発対象。既存OSSのHTML解析と縦書きCSSを移植し、公開作品のURL→話選択→EPUBの経路を実装。Workerが対象URL・robots・レート等を確認する。ライブサイトでの動作は未検証 |
+| 小説家になろう | 公式APIに作品情報を提供。読者向けTXT機能は2026-03-26終了、縦書きPDFは公式ヘルプで案内。作者向けバックアップは継続 | 保存済みHTML / TXTの解析のみ。URLから本文や目次を自動取得しない。PDF入力も未実装 |
+| 青空文庫 | 著作権の切れた作品は形式変換・ルビ注記変更等が認められる。保護期間中の作品には別条件あり | 手動保存したTXT / HTML、Shift_JIS、ルビ、書誌クレジットを扱う |
+| Project Gutenberg | 通常サイトの自動アクセスは指定された例外的取得手段に限定。米国外の権利状態は保証しない | 保存済みTXT / HTMLの入力のみ。ライセンス表記を保持 |
+| 一般Web | 作品・サイトごとに条件・配信手段が異なる | 利用できるファイル / 本文入力のみ |
 
-## 一次資料
+カクヨムの取得機能は、ログイン不要で閲覧できる作品・話ページに対象を限定します。Workerはカクヨム以外のホスト・指定外のパスを取得せず、Cookieや認証情報を転送しません。取得結果をサーバーの書籍一覧や公開ファイルとして再配布する機能はありません。通信量・アクセス制御の実装は、サービス側の許諾そのものを示すものではありません。
 
-- [青空文庫収録ファイルの取り扱い規準](https://www.aozora.gr.jp/guide/kijyunn.html)
-- [青空文庫：ダウンロードと解凍](https://www.aozora.gr.jp/guide/download.html)
-- [Project Gutenberg: Robot Access](https://www.gutenberg.org/policy/robot_access.html)
-- [Project Gutenberg: Terms of Use](https://www.gutenberg.org/policy/terms_of_use.html)
+取得元のHTMLは画面へ直接挿入せず、必要な本文タグとルビを再構成します。外部スクリプトや外部画像は実行・取得しません。出典URLを各話と書籍のメタデータに記録します。
+
+## 公式の一次資料
+
 - [カクヨム：利用規約](https://kakuyomu.jp/legal/tos)
-- [小説家になろう：利用規約](https://syosetu.com/site/rule/)
+- [カクヨム：当サービスを無断で利用する行為につきまして](https://kakuyomu.jp/info/entry/2018/04/23/175555)
+- [カクヨム：自作のバックアップ](https://kakuyomu.jp/help/entry/download_works)
 - [小説家になろう：アプリ・Webサイト開発の注意点](https://syosetu.com/helpcenter/helppage/helppageid/183)
+- [なろう：TXTダウンロード機能廃止](https://blog.syosetu.com/article/view/article_id/5114/)
+- [なろう：縦書きPDF](https://syosetu.com/helpcenter/helppage/helppageid/99/)
 - [なろうデベロッパー：利用ガイドライン](https://dev.syosetu.com/site/guideline/)
+- [青空文庫：収録ファイルの取り扱い規準](https://www.aozora.gr.jp/guide/kijyunn.html)
+- [Gutenberg: Robot Access](https://www.gutenberg.org/policy/robot_access.html)
+- [Gutenberg: Terms of Use](https://www.gutenberg.org/policy/terms_of_use.html)
 
-## 実装境界
+## 技術資料と再利用元
 
-アダプターの責務はURL識別、取り込み案内、**既に渡された文字列**の解析です。アダプターには `fetch` 機能を持たせていません。CORSプロキシ、認証・ペイウォール回避、連載巡回、非公式APIを実装していません。
-
-一般HTML入力でも外部画像を取得しません。スクリプト・イベント属性・外部スタイル等を削除し、必要なXHTMLタグのみを再構成します。
-
-## EPUBとデプロイの参照仕様
-
-- [W3C EPUB 3.3](https://www.w3.org/TR/epub-33/)：OCFのmimetype、EPUB package、navigation、writing direction。
-- [Vite: Deploying a Static Site](https://vite.dev/guide/static-deploy)：GitHub PagesのbaseとActions構成。
+- [hirsaeki/kakuyomu-downloader](https://github.com/hirsaeki/kakuyomu-downloader)：参照・移植範囲は [第三者表記](../THIRD_PARTY_NOTICES.md) に記載。
+- [W3C EPUB 3.3](https://www.w3.org/TR/epub-33/)
+- [Vite: GitHub Pages](https://vite.dev/guide/static-deploy)
+- [Cloudflare Workers: Rate limiting](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)
+- [Cloudflare Workers: Dashboard](https://developers.cloudflare.com/workers/get-started/dashboard/)

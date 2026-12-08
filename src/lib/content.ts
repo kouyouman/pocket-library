@@ -1,6 +1,7 @@
 import { marked } from 'marked';
 import type { Format } from '../types';
 import { fragment, xml } from './xml';
+import { tcyMarkup } from './japanese-styles';
 
 export const CHUNK_SIZE = 24000;
 const allowed = new Set(['p', 'div', 'section', 'article', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'br', 'hr', 'ruby', 'rt', 'rp', 'rb', 'em', 'strong', 'b', 'i', 'u', 's', 'small', 'sub', 'sup', 'blockquote', 'pre', 'code', 'ul', 'ol', 'li', 'dl', 'dt', 'dd', 'table', 'caption', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'span', 'figure', 'figcaption']);
@@ -22,8 +23,11 @@ export function renderContent(content: string, format: Format, excludeImages = t
   const raw = format === 'text' ? textHtml(content) : format === 'markdown' ? marked.parse(content, { async: false, breaks: true }) : content;
   const root = fragment(raw);
   const images: ImageAsset[] = [];
-  function clean(node: Node): string {
-    if (node.nodeType === Node.TEXT_NODE) return rubyText(node.textContent || '');
+  function clean(node: Node, literal = false): string {
+    if (node.nodeType === Node.TEXT_NODE) {
+      if (literal) return xml(node.textContent || '');
+      return rubyText(node.textContent || '').split(/(<ruby>[\s\S]*?<\/ruby>)/g).map(part => part.startsWith('<ruby>') ? part : tcyMarkup(part)).join('');
+    }
     if (node.nodeType !== Node.ELEMENT_NODE) return '';
     const el = node as Element;
     const tag = el.tagName.toLowerCase();
@@ -44,12 +48,14 @@ export function renderContent(content: string, format: Format, excludeImages = t
       images.push({ name, data, mime });
       return `<img src="../images/${name}" alt="${xml(el.getAttribute('alt') || '')}"/>`;
     }
-    const children = Array.from(el.childNodes).map(clean).join('');
+    const isTcy = tag === 'span' && el.classList.contains('tcy');
+    const children = Array.from(el.childNodes).map(child => clean(child, literal || isTcy || ['rt', 'rp', 'pre', 'code'].includes(tag))).join('');
     if (!allowed.has(tag)) return children; // Links become text, avoiding broken EPUB references.
     if (tag === 'br' || tag === 'hr') return `<${tag}/>`;
-    return `<${tag}>${children}</${tag}>`;
+    const classes = isTcy ? ' class="tcy"' : '';
+    return `<${tag}${classes}>${children}</${tag}>`;
   }
-  return { html: Array.from(root.childNodes).map(clean).join(''), images };
+  return { html: Array.from(root.childNodes).map(node => clean(node)).join(''), images };
 }
 
 function splitNode(node: Node, limit: number): string[] {

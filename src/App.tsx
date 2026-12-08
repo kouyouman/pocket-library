@@ -9,6 +9,9 @@ import { makeCover } from './lib/cover';
 import { epubFilename, generateEpub } from './lib/epub';
 import { downloadBlob } from './lib/download';
 import SourcePicker from './components/SourcePicker';
+import KakuyomuImport from './components/KakuyomuImport';
+import type { ImportedKakuyomuBook } from './lib/kakuyomu-client';
+import { mergeChapters } from './lib/merge-chapters';
 
 function BookIcon() { return <svg width="27" height="29" viewBox="0 0 27 29" fill="none" aria-hidden="true"><path d="M5 2h19v23H5a3 3 0 0 1-3-3V5a3 3 0 0 1 3-3Z" stroke="currentColor" strokeWidth="1.8"/><path d="M2 22a3 3 0 0 1 3-3h19M8 2v17M12 7h8M12 11h6" stroke="currentColor" strokeWidth="1.5"/></svg>; }
 
@@ -19,8 +22,8 @@ export default function App() {
   const [books, setBooks] = useState<Book[]>([]);
   const [ready, setReady] = useState(false);
   const [view, setView] = useState<'editor' | 'library'>('editor');
-  const [tab, setTab] = useState<'files' | 'paste' | 'url'>('files');
-  const [source, setSource] = useState<SourceId>('local');
+  const [tab, setTab] = useState<'files' | 'paste' | 'url'>('url');
+  const [source, setSource] = useState<SourceId>('kakuyomu');
   const [encoding, setEncoding] = useState<Encoding>('auto');
   const [format, setFormat] = useState<Format>('text');
   const [paste, setPaste] = useState('');
@@ -46,7 +49,7 @@ export default function App() {
 
   useEffect(() => {
     let live = true;
-    listBooks().then(items => { if (!live) return; setBooks(items); if (items[0]) { setBook(items[0]); setUrlInput(items[0].sourceUrl); } }).catch(() => { if (live) setStorage('error'); }).finally(() => { if (live) setReady(true); });
+    listBooks().then(items => { if (!live) return; setBooks(items); if (items[0]) { setBook(items[0]); setUrlInput(items[0].sourceUrl); try { setSource(sourceForUrl(items[0].sourceUrl).id); } catch { /* Local-only book. */ } } }).catch(() => { if (live) setStorage('error'); }).finally(() => { if (live) setReady(true); });
     return () => { live = false; };
   }, []);
   useEffect(() => {
@@ -77,8 +80,8 @@ export default function App() {
   function updateChapter(id: string, update: Partial<Chapter>) { setBook(b => ({ ...b, chapters: b.chapters.map(c => c.id === id ? { ...c, ...update } : c), updatedAt: new Date().toISOString() })); setError(''); }
   async function flush() { if (book.title || book.author || book.chapters.length || book.sourceUrl) { try { await saveBook(book); setStorage('saved'); } catch { setStorage('error'); } } }
   async function showLibrary() { await flush(); try { setBooks(await listBooks()); } catch { setStorage('error'); } setView('library'); }
-  async function newBook() { await flush(); setBook(makeBook(locale)); setActiveId(''); setUrlInput(''); setPrepared(undefined); setError(''); setNotice(''); setView('editor'); }
-  function openBook(item: Book) { setBook(item); setUrlInput(item.sourceUrl); setActiveId(''); setView('editor'); setError(''); setNotice(''); }
+  async function newBook() { await flush(); setBook(makeBook(locale)); setSource('kakuyomu'); setTab('url'); setActiveId(''); setUrlInput(''); setPrepared(undefined); setError(''); setNotice(''); setView('editor'); }
+  function openBook(item: Book) { setBook(item); setUrlInput(item.sourceUrl); try { setSource(sourceForUrl(item.sourceUrl).id); } catch { setSource('kakuyomu'); } setActiveId(''); setView('editor'); setError(''); setNotice(''); }
   async function removeBook(item: Book) {
     if (!window.confirm(t.deleteConfirm)) return;
     try {
@@ -113,6 +116,19 @@ export default function App() {
   function importPaste() {
     try { if (!paste.trim()) throw new Error('empty-import'); append([importContent(paste, format, `${t.chapters} ${book.chapters.length + 1}`, source)]); setPaste(''); }
     catch { setError(t.emptyImport); }
+  }
+  async function handleKakuyomuImport(result: ImportedKakuyomuBook) {
+    const current = bookRef.current;
+    const anotherWork = current.chapters.length > 0 && current.sourceUrl !== result.sourceUrl;
+    if (anotherWork) {
+      try { await saveBook(current); } catch { setStorage('error'); throw new Error('local-save-failed'); }
+    }
+    const base = anotherWork ? makeBook('ja') : current;
+    setBook({ ...base, title: result.title, author: result.author, language: 'ja', sourceUrl: result.sourceUrl,
+      chapters: mergeChapters(base.chapters, result.chapters), updatedAt: new Date().toISOString() });
+    setActiveId(result.chapters[0]?.id || ''); setUrlInput(result.sourceUrl); setPreviewTab('body');
+    setNotice(locale === 'ja' ? `${result.chapters.length}章を取り込みました。` : `Imported ${result.chapters.length} chapters.`);
+    setError('');
   }
   function checkUrl() {
     try { const found = sourceForUrl(urlInput.trim()); setSource(found.id); change({ sourceUrl: new URL(urlInput.trim()).href }); setNotice(t.sourceSaved); }
@@ -153,13 +169,14 @@ export default function App() {
       {view === 'library' ? <section className="library-view"><div className="section-heading"><div><span className="eyebrow">YOUR OWN COLLECTION</span><h1>{t.library}</h1></div><button className="primary" onClick={() => void newBook()}>＋ {t.newBook}</button></div><p className="muted library-note">{t.storageNote}</p>{!books.length ? <div className="empty-library"><BookIcon/><h2>{t.noBooks}</h2><button onClick={() => void newBook()}>{t.newBook} →</button></div> : <div className="book-grid">{books.map(item => <article className="library-book" key={item.id}><button className="mini-cover" onClick={() => openBook(item)} aria-label={`${t.open}: ${item.title || t.untitled}`}><span>POCKET LIBRARY</span><strong>{item.title || t.untitled}</strong><small>{item.author || t.unknownAuthor}</small></button><h2>{item.title || t.untitled}</h2><p>{item.chapters.length} {t.chapters} · {new Date(item.updatedAt).toLocaleDateString(locale)}</p><div><button onClick={() => openBook(item)}>{t.open} ↗</button><button className="text-button muted" onClick={() => void removeBook(item)}>{t.remove}</button></div></article>)}</div>}</section> : <>
         <div className="workspace-heading"><div><span className="eyebrow">A LITTLE SPACE FOR BIG STORIES</span><h1>{t.intro}</h1><p>{t.introSub}</p></div><button className="text-button" disabled={!ready || !!busy} onClick={() => void newBook()}>＋ {t.newBook}</button></div>
         <div className="workspace"><div className="editor-column">
-          <section className="panel import-panel" aria-labelledby="import-heading"><h2 id="import-heading" className="step-title">{t.step1}</h2><SourcePicker locale={locale} source={source} onSelect={setSource}/><div className="tabs" role="tablist" aria-label={t.step1}>{(['files', 'paste', 'url'] as const).map(value => <button key={value} id={`tab-${value}`} role="tab" aria-selected={tab === value} aria-controls={`panel-${value}`} className={tab === value ? 'active' : ''} onClick={() => setTab(value)}>{t[value]}</button>)}</div>
+          <section className="panel import-panel" aria-labelledby="import-heading"><h2 id="import-heading" className="step-title">{t.step1}</h2><SourcePicker locale={locale} source={source} onSelect={value => { setSource(value); setTab('url'); }}/><div className="tabs" role="tablist" aria-label={t.step1}>{(['files', 'paste', 'url'] as const).map(value => <button key={value} id={`tab-${value}`} role="tab" aria-selected={tab === value} aria-controls={`panel-${value}`} className={tab === value ? 'active' : ''} onClick={() => setTab(value)}>{t[value]}</button>)}</div>
             <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
             {tab === 'files' && <><input ref={fileRef} id="file-input" type="file" accept=".txt,.html,.htm,.xhtml,.md,.markdown,text/plain,text/html,text/markdown" multiple onChange={e => void importFiles(e.target.files)} disabled={!ready || !!busy} className="visually-hidden"/><button className="file-drop" disabled={!ready || !!busy} onClick={() => fileRef.current?.click()}><span className="upload-icon" aria-hidden="true">↥</span><strong>{busy === 'import' ? t.importing : t.fileLabel}</strong><span>{t.fileHint}</span></button><p className="hint">{t.fileLimits}</p><div className="field-row"><label>{t.source}<select value={source} onChange={e => setSource(e.target.value as SourceId)}>{adapters.map(a => <option key={a.id} value={a.id}>{a.id === 'local' ? t.files : a.name}</option>)}</select></label><label>{t.encoding}<select value={encoding} onChange={e => setEncoding(e.target.value as Encoding)}><option value="auto">{t.auto}</option><option value="utf-8">UTF-8</option><option value="shift_jis">Shift_JIS</option><option value="utf-16le">UTF-16 LE</option><option value="utf-16be">UTF-16 BE</option><option value="windows-1252">Windows-1252</option></select></label></div></>}
             {tab === 'paste' && <><div className="field-row"><label>{t.format}<select value={format} onChange={e => setFormat(e.target.value as Format)}>{(['text', 'html', 'markdown'] as const).map(f => <option key={f} value={f}>{t[f]}</option>)}</select></label><label>{t.source}<select value={source} onChange={e => setSource(e.target.value as SourceId)}>{adapters.map(a => <option key={a.id} value={a.id}>{a.id === 'local' ? t.files : a.name}</option>)}</select></label></div><label className="paste-label">{t.pasteLabel}<textarea value={paste} onChange={e => setPaste(e.target.value)} placeholder={t.pastePlaceholder} rows={7}/></label><button className="secondary full" disabled={!ready || !!busy || !paste.trim()} onClick={importPaste}>{t.import} ＋</button></>}
-            {tab === 'url' && <><form onSubmit={e => { e.preventDefault(); checkUrl(); }}><label>{t.urlLabel}<input type="url" value={urlInput} onChange={e => setUrlInput(e.target.value)} placeholder="https://…" inputMode="url" autoCapitalize="none" autoCorrect="off"/></label><button className="secondary full" type="submit">{locale === 'ja' ? '対応方法を確認・出典を保存' : 'Check source & save URL'} →</button></form><p className="hint">{t.urlHint}</p></>}
+            {tab === 'url' && source === 'kakuyomu' && <KakuyomuImport locale={locale} url={urlInput} onUrlChange={value => { setUrlInput(value); try { const found = sourceForUrl(value); if (found.id !== 'kakuyomu') setSource(found.id); } catch { /* Keep editing partial URLs. */ } }} onImport={handleKakuyomuImport} disabled={!ready || !!busy}/>}
+            {tab === 'url' && source !== 'kakuyomu' && <><form onSubmit={e => { e.preventDefault(); checkUrl(); }}><label>{t.urlLabel}<input type="url" value={urlInput} onChange={e => setUrlInput(e.target.value)} placeholder="https://…" inputMode="url" autoCapitalize="none" autoCorrect="off"/></label><button className="secondary full" type="submit">{locale === 'ja' ? '対応方法を確認・出典を保存' : 'Check source & save URL'} →</button></form><p className="hint">{t.urlHint}</p></>}
             </div>
-            {source !== 'local' && <div className="source-info"><strong>{adapter.name}</strong><p>{adapter.guidance[locale]}</p>{(source === 'kakuyomu' || source === 'narou') && <div className="source-methods"><button onClick={() => setTab('files')}>{locale === 'ja' ? '保存したファイルを取り込む' : 'Import a saved file'}</button><button onClick={() => setTab('paste')}>{locale === 'ja' ? '本文を貼り付ける' : 'Paste authorized text'}</button></div>}{adapter.policyUrl && <a href={adapter.policyUrl} target="_blank" rel="noreferrer">{t.sourcePolicy} ↗</a>}</div>}
+            {source !== 'local' && source !== 'kakuyomu' && <div className="source-info"><strong>{adapter.name}</strong><p>{adapter.guidance[locale]}</p>{source === 'narou' && <div className="source-methods"><button onClick={() => setTab('files')}>{locale === 'ja' ? '保存したファイルを取り込む' : 'Import a saved file'}</button><button onClick={() => setTab('paste')}>{locale === 'ja' ? '本文を貼り付ける' : 'Paste authorized text'}</button></div>}{adapter.policyUrl && <a href={adapter.policyUrl} target="_blank" rel="noreferrer">{t.sourcePolicy} ↗</a>}</div>}
             <div className="import-footer"><span>{t.sourceDisclaimer}</span>{!book.chapters.length && <button className="text-button" disabled={!ready} onClick={sample}>{t.sample} ↗</button>}</div>
           </section>
           <section className="panel" aria-labelledby="edit-heading"><h2 id="edit-heading" className="step-title">{t.step2}</h2><div className="field-row metadata"><label>{t.title}<input value={book.title} onChange={e => change({ title: e.target.value })} placeholder={t.titlePlaceholder} maxLength={300} disabled={!ready}/></label><label>{t.author}<input value={book.author} onChange={e => change({ author: e.target.value })} placeholder={t.authorPlaceholder} maxLength={300} disabled={!ready}/></label></div>
@@ -172,7 +189,7 @@ export default function App() {
         <section className="export-section" aria-live="polite">{download && <div className="download-card"><div><span className="eyebrow">READY TO READ</span><h2>{t.ready}</h2><p>{download.filename} · {(download.blob.size / 1024).toFixed(1)} KB</p></div><div className="download-actions"><button className="primary" onClick={() => downloadBlob(download.blob, download.filename)}>{t.download} ↓</button><button className="secondary" onClick={() => void share()}>{t.share}</button></div><p className="hint">{t.downloadHelp}</p></div>}</section>
       </>}
       {error && <p className="message error-message" role="alert"><span>{error}</span><button aria-label={locale === 'ja' ? '閉じる' : 'Dismiss'} onClick={() => setError('')}>×</button></p>}{notice && <p className="message" role="status">{notice}</p>}
-      <footer><span>Pocket Library <small>v0.1</small></span><p>{t.installHint}</p><p>{t.storageNote}</p></footer>
+      <footer><span>Pocket Library <small>v0.2</small></span><p>{t.installHint}</p><p>{t.storageNote}</p></footer>
     </main>
     {view === 'editor' && <div className="export-bar"><div><strong>{book.title || t.untitled}</strong><span>{selected.length} {t.selectedCount} · EPUB 3</span></div><button className="primary" onClick={() => download ? downloadBlob(download.blob, download.filename) : void generate()} disabled={!ready || !!busy || !book.chapters.length}>{busy === 'generate' ? t.generating : download ? `${t.download} ↓` : `${t.generate} →`}</button></div>}
   </>;

@@ -2,6 +2,7 @@ import JSZip from 'jszip';
 import type { Book } from '../types';
 import { renderContent, splitHtml, plainText } from './content';
 import { xml } from './xml';
+import { japaneseStyles } from './japanese-styles';
 
 const declaration = '<?xml version="1.0" encoding="UTF-8"?>\n';
 const xhtml = (title: string, body: string, language: string, css = 'styles.css', horizontalPage = false) => `${declaration}<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="${language}" lang="${language}"${horizontalPage ? ' class="horizontal-page"' : ''}><head><meta charset="utf-8"/><title>${xml(title)}</title><link rel="stylesheet" type="text/css" href="${css}"/></head><body>${body}</body></html>`;
@@ -9,11 +10,13 @@ const xhtml = (title: string, body: string, language: string, css = 'styles.css'
 export function bookCss(direction: Book['direction']): string {
   return `@charset "UTF-8";
 html { -epub-writing-mode: ${direction === 'vertical' ? 'vertical-rl' : 'horizontal-tb'}; -webkit-writing-mode: ${direction === 'vertical' ? 'vertical-rl' : 'horizontal-tb'}; writing-mode: ${direction === 'vertical' ? 'vertical-rl' : 'horizontal-tb'}; }
+${japaneseStyles()}
 html.horizontal-page { writing-mode: horizontal-tb; -epub-writing-mode: horizontal-tb; -webkit-writing-mode: horizontal-tb; }
 body { margin: 5%; font-family: serif; line-height: 1.8; color: #000; background: #fff; overflow-wrap: anywhere; }
 p { margin: 0 0 1em; text-indent: 1em; }
 h1,h2,h3 { line-height: 1.5; break-after: avoid; }
 h1 { font-size: 1.4em; } h2 { font-size: 1.2em; }
+.source-note { font-size: .7em; margin-block-start: 2em; text-indent: 0; overflow-wrap: anywhere; }
 ruby { ruby-position: over; } rt { font-size: 0.5em; }
 img { max-width: 100%; max-height: 95vh; object-fit: contain; }
 pre { white-space: pre-wrap; } table { border-collapse: collapse; } td,th { border: 1px solid; padding: .25em; }
@@ -47,7 +50,9 @@ export async function generateEpub(book: Book, coverPng: Uint8Array): Promise<Ui
       const id = `chapter-${index + 1}-${part + 1}`;
       const href = `text/${id}.xhtml`;
       files.push({ id, href, title });
-      zip.file(`EPUB/${href}`, xhtml(title, `<h1>${xml(title)}</h1>${chunk}`, book.language, '../styles.css'));
+      const source = chapter.sourceUrl && /^https:\/\/kakuyomu\.jp\/works\/\d+\/episodes\/\d+$/.test(chapter.sourceUrl)
+        ? `<p class="source-note"><a href="${xml(chapter.sourceUrl)}">${book.language === 'ja' ? '出典：カクヨム' : 'Source: Kakuyomu'}</a></p>` : '';
+      zip.file(`EPUB/${href}`, xhtml(title, `<h1>${xml(title)}</h1>${chunk}${source}`, book.language, '../styles.css'));
     });
   });
   const tocLabel = book.language === 'ja' ? '目次' : 'Contents';

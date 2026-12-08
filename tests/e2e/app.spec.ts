@@ -32,6 +32,7 @@ test('paste → reorder/select → save → generate → download', async ({ pag
 
 test('imports files, switches language, opens shelf and fits a phone', async ({ page }) => {
   await page.goto('/');
+  await page.getByRole('tab', { name: 'ファイル', exact: true }).click();
   await expect(page.getByRole('button', { name: 'ファイルを選択', exact: false })).toBeEnabled();
   await page.locator('#file-input').setInputFiles([
     { name: '日本語.txt', mimeType: 'text/plain', buffer: Buffer.from('日本語🚀\n\n漢字《かんじ》') },
@@ -50,7 +51,7 @@ test('URL guidance never retrieves remote novel bodies', async ({ page }) => {
   page.on('request', request => { if (/syosetu|kakuyomu|gutenberg|aozora/.test(request.url())) external.push(request.url()); });
   await page.goto('/');
   await page.getByRole('tab', { name: 'URL', exact: true }).click();
-  await page.getByLabel('作品・記事のURL').fill('https://ncode.syosetu.com/n1234a/');
+  await page.getByLabel('カクヨムの作品URL').fill('https://ncode.syosetu.com/n1234a/');
   await page.getByRole('button', { name: '対応方法を確認・出典を保存' }).click();
   await expect(page.getByText('公式API以外による本文・目次の機械的な取得は禁止されています。', { exact: false })).toBeVisible();
   expect(external).toEqual([]);
@@ -69,4 +70,40 @@ test('cached PWA loads offline', async ({ page, context }) => {
   await page.getByRole('button', { name: 'サンプルを試す' }).click();
   await page.getByRole('button', { name: 'EPUBを生成 →', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'EPUBができました' })).toBeVisible();
+});
+
+test('Kakuyomu URL → selected episode → vertical EPUB with ruby', async ({ page }) => {
+  const work = 'https://kakuyomu.jp/works/1177354054880000000';
+  const first = work + '/episodes/1177354054880000001';
+  const second = work + '/episodes/1177354054880000002';
+  const requested: string[] = [];
+  await page.route('https://pocket-api.example/page', async route => {
+    const headers = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST,OPTIONS', 'access-control-allow-headers': 'content-type' };
+    if (route.request().method() === 'OPTIONS') { await route.fulfill({ status: 204, headers }); return; }
+    const { url } = route.request().postDataJSON() as { url: string }; requested.push(url);
+    const html = url === work
+      ? `<h1>テスト作品</h1><span class="partialGiftWidgetActivityName">テスト作者</span><ol id="toc"><li><a href="${first}">第一話</a></li><li><a href="${second}">第二話</a></li></ol>`
+      : '<h1 class="widget-episodeTitle">第二話</h1><div class="widget-episodeBody"><p>第12話、<ruby>宇宙<rt>そら</rt></ruby>へ。</p></div>';
+    await route.fulfill({ status: 200, contentType: 'application/json', headers, body: JSON.stringify({ url, html }) });
+  });
+  await page.goto('/');
+  await page.getByLabel('取得APIのURL', { exact: true }).fill('https://pocket-api.example');
+  await page.getByRole('button', { name: '接続先を保存', exact: true }).click();
+  await page.getByLabel('カクヨムの作品URL', { exact: true }).fill(work);
+  await page.getByRole('button', { name: '作品・話一覧を取得', exact: false }).click();
+  await page.getByRole('checkbox', { name: '第一話', exact: true }).uncheck();
+  await page.getByRole('button', { name: '選んだ話を本棚に取り込む', exact: false }).click();
+  await expect(page.getByLabel('作品名', { exact: true })).toHaveValue('テスト作品');
+  await expect(page.getByLabel('組み方向', { exact: true })).toHaveValue('vertical');
+  await page.getByRole('button', { name: 'EPUBを生成 →', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'EPUBができました' })).toBeVisible();
+  const promise = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'EPUBをダウンロード ↓', exact: true }).first().click();
+  const download = await promise;
+  const zip = await JSZip.loadAsync(await readFile((await download.path())!));
+  expect(await zip.file('EPUB/styles.css')!.async('string')).toContain('writing-mode: vertical-rl');
+  const body = await zip.file('EPUB/text/chapter-1-1.xhtml')!.async('string');
+  expect(body).toContain('<rt>そら</rt>'); expect(body).toContain('class="tcy"'); expect(body).toContain(second);
+  expect(await zip.file('EPUB/nav.xhtml')!.async('string')).not.toContain('第一話');
+  expect(requested).toEqual([work, second]);
 });

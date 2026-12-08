@@ -8,6 +8,7 @@ export interface Chapter {
   format: Format;
   selected: boolean;
   source: SourceId;
+  sourceUrl?: string;
 }
 export interface Book {
   id: string;

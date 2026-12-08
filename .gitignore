@@ -7,3 +7,6 @@ playwright-report/
 .env.local
 .verification/
 .npm-cache/
+.wrangler/
+.dev.vars
+worker/.dev.vars

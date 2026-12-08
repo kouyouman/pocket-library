@@ -155,3 +155,22 @@ footer p { font-size: 10px; line-height: 1.9; margin-top: 12px; max-width: 740px
 .source-picker span { font-size: 9px; color: var(--muted); }
 .source-methods { display: flex; gap: 10px; flex-wrap: wrap; margin: 12px 0; }
 .source-methods button { font-size: 11px; background: #fff; }
+
+.source-picker > div { grid-template-columns: 1fr; }
+.connection-settings { margin-top: 16px; padding-top: 13px; border-top: 1px solid var(--line); }
+.connection-settings summary { cursor: pointer; font-size: 11px; color: var(--muted); min-height: 32px; }
+.connection-settings label { margin-block: 8px 12px; }
+.connection-settings > button { font-size: 11px; }
+.remote-work { border-top: 1px solid var(--line); margin-top: 22px; padding-top: 20px; }
+.remote-work h3 { font-family: serif; font-size: 19px; font-weight: 500; line-height: 1.7; overflow-wrap: anywhere; }
+.remote-count { margin-left: auto; }
+.remote-episodes { list-style: none; padding: 0; margin: 4px 0 0; max-height: 360px; overflow-y: auto; overscroll-behavior: contain; }
+.remote-episodes li { border-top: 1px solid #eceee6; }
+.remote-episodes label { display: flex; flex-direction: row; align-items: center; gap: 12px; min-height: 48px; padding: 10px 7px; cursor: pointer; font-size: 12px; line-height: 1.7; }
+.remote-episodes small { display: block; color: var(--muted); font-size: 10px; font-weight: 400; }
+.import-progress { display: flex; flex-direction: column; gap: 10px; margin-top: 18px; font-size: 11px; line-height: 1.8; }
+.import-progress progress { width: 100%; height: 6px; accent-color: #2c3127; }
+.inline-error { padding: 12px; background: #fff8f5; color: #6f342c; border: 1px solid #d9bdb5; border-radius: 4px; font-size: 12px; line-height: 1.8; margin-top: 14px; }
+.body-preview .tcy { text-combine-upright: all; -webkit-text-combine: horizontal; }
+
+.remote-episodes label > span { min-width: 0; overflow-wrap: anywhere; }
