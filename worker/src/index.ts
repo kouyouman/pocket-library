@@ -10,9 +10,10 @@ const MAX_HTML_BYTES = 5 * 1024 * 1024;
 const HEADERS = { 'User-Agent': 'PocketLibrary/0.2 (personal EPUB reader)', Accept: 'text/html,application/xhtml+xml' };
 export function createHandler(upstream: Fetcher = fetch, now: () => number = Date.now) {
   let robots: { text: string; expires: number } | undefined;
-  const robotsText = async () => {
+  const robotsText = async (onResponse: (status: number) => void) => {
     if (robots && robots.expires > now()) return robots.text;
-    const response = await upstream('https://kakuyomu.jp/robots.txt', { redirect: 'error', headers: HEADERS, signal: AbortSignal.timeout(15000) });
+    const response = await upstream('https://kakuyomu.jp/robots.txt', { redirect: 'manual', headers: HEADERS, signal: AbortSignal.timeout(15000) });
+    onResponse(response.status);
     if (!response.ok && response.status !== 404) throw new Error('source-unavailable');
     const text = response.status === 404 ? '' : await readLimited(response, 256 * 1024);
     robots = { text, expires: now() + 600000 };
@@ -31,22 +32,29 @@ export function createHandler(upstream: Fetcher = fetch, now: () => number = Dat
     if (new URL(request.url).pathname !== '/page') return json(404, { error: 'not-found' });
     if (request.method !== 'POST') return json(405, { error: 'method-not-allowed' });
     if (!request.headers.get('Content-Type')?.startsWith('application/json')) return json(415, { error: 'invalid-request' });
+    let stage: 'request' | 'rate-limit' | 'robots' | 'page' = 'request';
+    let upstreamStatus: number | undefined;
     try {
       const input = await readLimited(request, 2048);
       let url;
       try { url = parseKakuyomuUrl(JSON.parse(input).url); } catch { return json(400, { error: 'invalid-kakuyomu-url' }); }
       if (!env.RATE_LIMITER) return json(503, { error: 'rate-limiter-unconfigured' });
+      stage = 'rate-limit';
       const limit = await env.RATE_LIMITER.limit({ key: request.headers.get('CF-Connecting-IP') || origin });
       if (!limit.success) return json(429, { error: 'rate-limited' });
-      if (!robotsAllows(await robotsText(), new URL(url.url).pathname)) return json(403, { error: 'source-restricted' });
-      const response = await upstream(url.url, { redirect: 'error', headers: HEADERS, signal: AbortSignal.timeout(15000) });
-      if (!response.ok) return json(response.status === 429 ? 429 : 502, { error: response.status === 429 ? 'rate-limited' : 'source-unavailable', upstreamStatus: response.status });
+      stage = 'robots';
+      if (!robotsAllows(await robotsText(status => { upstreamStatus = status; }), new URL(url.url).pathname)) return json(403, { error: 'source-restricted' });
+      stage = 'page'; upstreamStatus = undefined;
+      const response = await upstream(url.url, { redirect: 'manual', headers: HEADERS, signal: AbortSignal.timeout(15000) });
+      upstreamStatus = response.status;
+      if (!response.ok) return json(response.status === 429 ? 429 : 502, { error: response.status === 429 ? 'rate-limited' : 'source-unavailable', upstreamStatus: response.status, stage });
       if (!/^(text\/html|application\/xhtml\+xml)(?:;|$)/i.test(response.headers.get('Content-Type') || '')) return json(502, { error: 'invalid-content-type' });
       const html = await readLimited(response, MAX_HTML_BYTES);
       return json(200, { url: url.url, html });
     } catch (error) {
       const code = error instanceof Error ? error.message : '';
-      return json(code === 'too-large' ? 413 : 502, { error: code === 'too-large' ? 'too-large' : 'source-unavailable' });
+      const reason = error instanceof Error && ['AbortError', 'TimeoutError'].includes(error.name) ? 'timeout' : upstreamStatus && upstreamStatus >= 300 && upstreamStatus < 400 ? 'redirect' : upstreamStatus && upstreamStatus >= 400 ? 'http' : 'fetch-or-processing';
+      return json(code === 'too-large' ? 413 : 502, { error: code === 'too-large' ? 'too-large' : 'source-unavailable', stage, upstreamStatus, reason });
     }
   };
 }

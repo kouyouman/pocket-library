@@ -53,7 +53,7 @@ test('Worker returns canonical HTML and never forwards credentials', async () =>
   const seen: string[] = [];
   const handler = createHandler(async (input, init) => {
     const url = String(input); seen.push(url);
-    assert.equal(init?.redirect, 'error'); assert.equal(new Headers(init?.headers).has('Cookie'), false);
+    assert.equal(init?.redirect, 'manual'); assert.equal(new Headers(init?.headers).has('Cookie'), false);
     return url.endsWith('/robots.txt') ? new Response('User-agent: *\nAllow: /') : new Response('<h1>作品</h1>', { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
   });
   const response = await handler(request(work + '?tracking=1'), env);
@@ -91,6 +91,28 @@ test('Worker caches robots and accepts a 404 robots response', async () => {
 test('Worker fails closed when robots cannot be checked', async () => {
   let calls = 0; const handler = createHandler(async () => { calls++; return new Response('', { status: 503 }); });
   assert.equal((await handler(request(), env)).status, 502); assert.equal(calls, 1);
+});
+test('Worker identifies robots HTTP errors before requesting a page', async () => {
+  let calls = 0;
+  const handler = createHandler(async () => { calls++; return new Response('', { status: 403 }); });
+  const response = await handler(request(), env);
+  assert.deepEqual(await response.json(), { error: 'source-unavailable', stage: 'robots', upstreamStatus: 403, reason: 'http' });
+  assert.equal(calls, 1);
+});
+test('Worker identifies a page fetch timeout separately from robots', async () => {
+  const handler = createHandler(async input => {
+    if (String(input).endsWith('/robots.txt')) return new Response('');
+    throw new DOMException('timeout', 'TimeoutError');
+  });
+  const response = await handler(request(), env);
+  assert.deepEqual(await response.json(), { error: 'source-unavailable', stage: 'page', reason: 'timeout' });
+});
+test('Worker reports redirects without following them', async () => {
+  const seen: string[] = [];
+  const handler = createHandler(async input => { seen.push(String(input)); return new Response('', { status: 302, headers: { Location: 'https://other.example' } }); });
+  const response = await handler(request(), env);
+  assert.deepEqual(await response.json(), { error: 'source-unavailable', stage: 'robots', upstreamStatus: 302, reason: 'redirect' });
+  assert.equal(seen.length, 1);
 });
 test('Worker rejects non-HTML responses', async () => {
   const handler = createHandler(async input => String(input).endsWith('/robots.txt') ? new Response('') : new Response('{}', { headers: { 'Content-Type': 'application/json' } }));

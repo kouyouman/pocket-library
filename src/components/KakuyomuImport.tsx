@@ -57,7 +57,7 @@ function errorText(error: unknown, locale: Locale): string {
     'origin-not-allowed': 'Check the retrieval API connection settings.', 'rate-limiter-unconfigured': 'Retrieval API setup is incomplete.',
     'request-timeout': 'Request timed out. Resume to reuse cached episodes.', 'too-large': 'The page is too large to retrieve.', 'no-episodes-selected': 'Select at least one episode.',
   };
-  const detail = error instanceof KakuyomuRequestError ? ` [${code}${error.status ? ` / API HTTP ${error.status}` : ''}${error.upstreamStatus ? ` / Kakuyomu HTTP ${error.upstreamStatus}` : ''}]` : '';
+  const detail = error instanceof KakuyomuRequestError ? ` [${code}${error.status ? ` / API HTTP ${error.status}` : ''}${error.upstreamStatus ? ` / Kakuyomu HTTP ${error.upstreamStatus}` : ''}${error.stage ? ` / ${error.stage}` : ''}${error.reason ? ` / ${error.reason}` : ''}]` : '';
   return ((locale === 'ja' ? ja : en)[code] || (locale === 'ja' ? '接続できませんでした。接続先・ネットワークと公式ページの表示を確認してください。' : 'Could not connect. Check your connection, endpoint and the official page.')) + detail;
 }
 

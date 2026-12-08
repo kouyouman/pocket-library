@@ -21,7 +21,7 @@ export function abortableDelay(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 export class KakuyomuRequestError extends Error {
-  constructor(code: string, readonly status?: number, readonly upstreamStatus?: number) {
+  constructor(code: string, readonly status?: number, readonly upstreamStatus?: number, readonly stage?: string, readonly reason?: string) {
     super(code);
     this.name = 'KakuyomuRequestError';
   }
@@ -37,11 +37,11 @@ export async function requestKakuyomuPage(base: string, value: string, signal: A
   const timeout = setTimeout(() => controller.abort(), 20000);
   try {
     const response = await fetch(`${endpoint}/page`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }), credentials: 'omit', signal: controller.signal });
-    let result: { error?: string; url?: string; html?: string; upstreamStatus?: number };
+    let result: { error?: string; url?: string; html?: string; upstreamStatus?: number; stage?: string; reason?: string };
     try { result = await response.json(); }
     catch { throw new KakuyomuRequestError('invalid-api-response', response.status); }
     if (!result || typeof result !== 'object') throw new KakuyomuRequestError('invalid-api-response', response.status);
-    if (!response.ok) throw new KakuyomuRequestError(typeof result.error === 'string' ? result.error : 'source-unavailable', response.status, typeof result.upstreamStatus === 'number' ? result.upstreamStatus : undefined);
+    if (!response.ok) throw new KakuyomuRequestError(typeof result.error === 'string' ? result.error : 'source-unavailable', response.status, typeof result.upstreamStatus === 'number' ? result.upstreamStatus : undefined, ['request', 'rate-limit', 'robots', 'page'].includes(result.stage || '') ? result.stage : undefined, ['timeout', 'redirect', 'http', 'fetch-or-processing'].includes(result.reason || '') ? result.reason : undefined);
     if (result.url !== url || typeof result.html !== 'string' || result.html.length > 5 * 1024 * 1024) throw new Error('invalid-response');
     return result.html;
   } catch (error) {
