@@ -27,7 +27,34 @@ export function layoutPdfPage(page: PdfPageText, requested: PdfDirection = 'auto
       length: Math.abs(vertical ? item.height : item.width) || Array.from(item.str).length * size, vertical, eol: item.hasEOL };
   });
   const weight = (vertical: boolean) => runs.filter(run => run.vertical === vertical).reduce((sum, run) => sum + Array.from(run.text).length, 0);
-  const direction = requested === 'auto' ? weight(true) > weight(false) ? 'vertical' : 'horizontal' : requested;
+  // Some print PDFs use horizontal fonts and position each glyph vertically.
+  // Count character-sized advances on both axes instead of trusting font metadata alone.
+  const dominantSizes = new Map<number, number>();
+  for (const run of runs) { const key = Math.round(run.size); dominantSizes.set(key, (dominantSizes.get(key) || 0) + run.text.length); }
+  const dominantSize = [...dominantSizes].sort((a, b) => b[1] - a[1])[0]?.[0] || 10;
+  const glyphs = runs.filter(run => Array.from(run.text.trim()).length <= 3 && run.size >= dominantSize * 0.85 && run.size <= dominantSize * 1.15);
+  const advances = (vertical: boolean) => {
+    const groups: { anchor: number; values: number[] }[] = [];
+    for (const run of [...glyphs].sort((a, b) => vertical ? a.x - b.x : a.y - b.y)) {
+      const across = vertical ? run.x : run.y;
+      let group = groups[groups.length - 1];
+      if (!group || Math.abs(group.anchor - across) > dominantSize * 0.25) { group = { anchor: across, values: [] }; groups.push(group); }
+      group.values.push(vertical ? run.y : run.x);
+    }
+    let count = 0;
+    for (const group of groups) {
+      group.values.sort((a, b) => a - b);
+      for (let i = 1; i < group.values.length; i++) {
+        const distance = group.values[i] - group.values[i - 1];
+        if (distance >= dominantSize * 0.3 && distance <= dominantSize * 1.45) count++;
+      }
+    }
+    return count;
+  };
+  const verticalAdvances = advances(true); const horizontalAdvances = advances(false);
+  const inferred = verticalAdvances >= 3 && verticalAdvances > horizontalAdvances * 1.4 ? 'vertical'
+    : horizontalAdvances >= 3 && horizontalAdvances > verticalAdvances * 1.4 ? 'horizontal' : weight(true) > weight(false) ? 'vertical' : 'horizontal';
+  const direction = requested === 'auto' ? inferred : requested;
   const vertical = direction === 'vertical';
   const sizes = new Map<number, number>();
   for (const run of runs) { const key = Math.round(run.size * 2) / 2; sizes.set(key, (sizes.get(key) || 0) + run.text.length); }
@@ -41,10 +68,13 @@ export function layoutPdfPage(page: PdfPageText, requested: PdfDirection = 'auto
     const candidates = bases.filter(base => {
       if (!/[\p{Script=Han}]/u.test(base.text)) return false;
       const across = vertical ? reading.x - base.x : base.y - reading.y;
-      const along = vertical ? reading.y - base.y : reading.x - base.x;
-      return across > base.size * 0.2 && across < base.size * 1.5 && along >= -base.size * 0.6 && along + reading.length <= base.length + base.size * 0.6;
+      const start = vertical ? base.y - (base.vertical ? 0 : base.size * 0.5) : base.x;
+      const center = vertical ? reading.y + (reading.vertical ? reading.length * 0.5 : 0) : reading.x + reading.length * 0.5;
+      return across > base.size * 0.2 && across < base.size * 1.5 && center >= start - base.size * 0.1 && center < start + base.length + base.size * 0.1;
     });
-    if (candidates.length !== 1) continue;
+    const distance = (base: Run) => Math.abs((vertical ? reading.y + (reading.vertical ? reading.length * 0.5 : 0) : reading.x + reading.length * 0.5) - (vertical ? base.y + (base.vertical ? base.length * 0.5 : 0) : base.x + base.length * 0.5));
+    candidates.sort((a, b) => distance(a) - distance(b));
+    if (!candidates.length || (candidates[1] && Math.abs(distance(candidates[0]) - distance(candidates[1])) < reading.size * 0.15)) continue;
     const base = candidates[0]; attached.set(base, [...(attached.get(base) || []), reading]); used.add(reading);
   }
   let rubyCount = 0;
@@ -101,9 +131,11 @@ export function removePdfMargins(pages: PdfPageLayout[]): PdfPageLayout[] {
     if (!counts.has(key)) counts.set(key, new Set()); counts.get(key)!.add(page.page);
   }
   return pages.map(page => ({ ...page, lines: page.lines.filter(line => {
-    if (!edge(page, line) || line.heading) return true;
+    if (line.heading) return true;
     const key = line.text.replace(/\s/g, '');
-    if (/^(?:[-—–－]?\d{1,5}(?:[/／]\d{1,5})?[-—–－]?|\d{1,5}ページ)$/u.test(key)) return false;
+    const numeric = /^(?:[-—–－]?\d{1,5}(?:[/／]\d{1,5})?[-—–－]?|\d{1,5}ページ)$/u.test(key);
+    if (numeric && (edge(page, line) || line.y > page.height * 0.85 || line.y < page.height * 0.1)) return false;
+    if (!edge(page, line)) return true;
     return pages.length < 2 || (counts.get(key)?.size || 0) < Math.max(2, Math.ceil(pages.length * 0.6));
   }) }));
 }

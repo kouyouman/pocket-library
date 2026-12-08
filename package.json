@@ -16,7 +16,7 @@
     "local:reader": "node --experimental-strip-types scripts/local-reader.mjs --open",
     "worker:dev": "wrangler dev --config worker/wrangler.jsonc --port 8787",
     "worker:deploy": "wrangler deploy --config worker/wrangler.jsonc",
-    "test:pdf": "node --experimental-strip-types --test tests/pdf.node.ts"
+    "test:pdf": "node --experimental-strip-types --test tests/pdf.node.ts tests/pdf-local.node.ts"
   },
   "dependencies": {
     "react": "^19.2.0",

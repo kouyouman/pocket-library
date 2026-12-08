@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { Readable } from 'node:stream';
 import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
+import { createLocalPdfHandler } from './local-pdf.mjs';
 import { createHandler } from '../worker/src/index.ts';
 
 const APP_PATH = '/pocket-library/';
@@ -10,6 +11,7 @@ export function createLocalReader({ origin = 'http://127.0.0.1:8787', upstream =
   let count = 0;
   let windowStart = now();
   const retrieve = createHandler(upstream, now);
+  const localPdf = createLocalPdfHandler({ origin });
   const env = {
     ALLOWED_ORIGINS: origin,
     RATE_LIMITER: { limit: async () => {
@@ -23,9 +25,10 @@ export function createLocalReader({ origin = 'http://127.0.0.1:8787', upstream =
     const json = (status, data) => Response.json(data, { status, headers });
     if (url.origin !== origin) return json(403, { error: 'host-not-allowed' });
     if (url.pathname === '/page') return retrieve(request, env);
+    if (url.pathname === '/pdf') return localPdf(request);
     if (!['GET', 'HEAD'].includes(request.method)) return json(405, { error: 'method-not-allowed' });
     if (request.headers.get('Origin') && request.headers.get('Origin') !== origin) return json(403, { error: 'origin-not-allowed' });
-    if (url.pathname === '/health') return json(200, { status: 'ready', mode: 'local' });
+    if (url.pathname === '/health') return json(200, { status: 'ready', mode: 'local', pdf: 'local' });
     if (url.pathname === '/') return new Response(null, { status: 302, headers: { ...headers, Location: origin + APP_PATH } });
     // Only this application's static files can be downloaded. Never accept an arbitrary proxy URL.
     if (!url.pathname.startsWith(APP_PATH) || !/^\/pocket-library\/[a-zA-Z0-9_./-]*$/.test(url.pathname)) return json(404, { error: 'not-found' });
@@ -68,7 +71,10 @@ export async function startLocalReader({ port = 8787, openBrowser = false } = {}
   const server = createServer(async (incoming, outgoing) => {
     if (incoming.headers.host !== `127.0.0.1:${port}`) { outgoing.writeHead(403); outgoing.end('Invalid host'); return; }
     try {
-      const init = { method: incoming.method, headers: incoming.headers };
+      const controller = new AbortController();
+      incoming.once('aborted', () => controller.abort());
+      outgoing.once('close', () => { if (!outgoing.writableEnded) controller.abort(); });
+      const init = { method: incoming.method, headers: incoming.headers, signal: controller.signal };
       if (!['GET', 'HEAD'].includes(incoming.method || 'GET')) { init.body = Readable.toWeb(incoming); init.duplex = 'half'; }
       const request = new Request(new URL(incoming.url || '/', origin), init);
       const response = await handle(request);

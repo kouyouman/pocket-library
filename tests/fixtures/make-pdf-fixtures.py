@@ -36,3 +36,20 @@ from reportlab.lib.pdfencrypt import StandardEncryption
 for name, password, copy in [('password.pdf', 'reader', 1), ('copy-restricted.pdf', '', 0)]:
     c = canvas.Canvas(str(ROOT / name), invariant=True, encrypt=StandardEncryption(password, ownerPassword='owner', canCopy=copy))
     c.drawString(50, 700, 'Protected sample text'); c.save()
+
+# Narou-style print layout: each upright glyph uses a horizontal font, placed vertically.
+pdfmetrics.registerFont(UnicodeCIDFont('HeiseiMin-W3', isVertical=False))
+c = canvas.Canvas(str(ROOT / 'novel-positioned-vertical.pdf'), pagesize=(842, 595), invariant=True)
+c.setTitle('N1234A'); c.setAuthor('株式会社ヒナプロジェクト')
+c.setFont('HeiseiMin-W3', 20); c.drawString(300, 340, '星を読む')
+c.setFont('HeiseiMin-W3', 12); c.drawString(350, 250, 'テスト作者'); c.showPage()
+for number, title in [(1, '１宇宙へ'), (2, '２地上へ')]:
+    def column(text, x, y, size=14):
+        c.setFont('HeiseiMin-W3', size)
+        for character in text:
+            c.drawString(x, y, character); y -= size
+    column(title, 735, 480)
+    column('これは縦書きの本文です。宇宙を見上げました。', 650, 480)
+    column('次の列も右から左へ正しい順番で読みます。', 627, 480)
+    c.setFont('Helvetica', 12); c.drawString(410, 56.7, str(number)); c.showPage()
+c.save()

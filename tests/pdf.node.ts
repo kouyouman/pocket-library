@@ -82,3 +82,18 @@ test('PDF failures preserve the processing stage and safe diagnostic details', a
     return true;
   });
 });
+
+test('positioned vertical print PDFs are detected without vertical font metadata', async () => {
+  const result = await extractPdf(await fixture('novel-positioned-vertical'), pdfjs, options(), assets);
+  assert.equal(result.totalPages, 3);
+  assert.equal(result.title, '星を読む'); assert.equal(result.author, 'テスト作者');
+  assert.deepEqual(result.directions, ['horizontal', 'vertical']);
+  assert.match(result.html, /これは縦書きの本文です。宇宙を見上げました。/);
+  assert.match(result.html, /<h2>１宇宙へ<\/h2>/); assert.match(result.html, /<h2>２地上へ<\/h2>/);
+  assert.ok(!result.html.includes('<p>1</p>')); assert.ok(!result.html.includes('<p>2</p>'));
+});
+test('untagged upright glyphs are sorted by vertical geometry even out of stream order', () => {
+  const data = page([item('き', 300, 142), item('縦', 300, 100), item('書', 300, 128), item('に', 300, 114), item('左', 270, 100)]);
+  const result = layoutPdfPage(data);
+  assert.equal(result.direction, 'vertical'); assert.equal(result.lines[0].text, '縦に書き');
+});

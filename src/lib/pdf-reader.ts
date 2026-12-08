@@ -1,3 +1,4 @@
+import { adaptNarouPdf } from '../adapters/narou-pdf.ts';
 import { pdfError } from './pdf-error.ts';
 import type { getDocument } from 'pdfjs-dist';
 import { layoutPdfPage, pdfPageHtml, removePdfMargins, type PdfDirection, type PdfPageLayout, type PdfTextItem } from './pdf-layout.ts';
@@ -79,7 +80,8 @@ export async function extractPdf(bytes: Uint8Array, engine: PdfEngine, options: 
     }
     if (!characters) throw new Error('pdf-no-text');
     stage = 'paragraphs'; currentPage = undefined;
-    const cleaned = options.removeMargins ? removePdfMargins(pages) : pages;
+    const adapted = adaptNarouPdf(pages, title, author);
+    const cleaned = options.removeMargins ? removePdfMargins(adapted.pages) : adapted.pages;
     const html = cleaned.map(page => {
       const heading = outlines.get(page.page);
       const body = pdfPageHtml(page);
@@ -87,7 +89,7 @@ export async function extractPdf(bytes: Uint8Array, engine: PdfEngine, options: 
       return heading && body && page.lines[0]?.text.replace(/\s/g, '') !== heading.replace(/\s/g, '') ? `<h2>${xml(heading)}</h2>\n${body}` : body;
     }).join('\n');
     if (!cleaned.some(page => page.lines.length)) throw new Error('pdf-no-text');
-    return { html, title, author, totalPages: doc.numPages, importedPages: pages.length, directions: [...new Set(pages.map(page => page.direction))], rubyCount: pages.reduce((n, page) => n + page.rubyCount, 0), skippedPages };
+    return { html, title: adapted.title, author: adapted.author, totalPages: doc.numPages, importedPages: pages.length, directions: [...new Set(pages.map(page => page.direction))], rubyCount: pages.reduce((n, page) => n + page.rubyCount, 0), skippedPages };
   } catch (error) {
     if (options.signal.aborted) throw abortError();
     const name = error instanceof Error ? error.name : '';

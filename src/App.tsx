@@ -135,7 +135,7 @@ export default function App() {
       if (pdfPages) setNotice(`${pdfPages} ${t.pdfImported} ${pdfSkipped ? `${pdfSkipped} ${t.pdfSkipped} ` : ''}${t.pdfReview}`);
     } catch (e) {
       const code = e instanceof Error ? e.message : '';
-      const errors: Record<string, string> = { oversized: t.oversized, 'pdf-no-text': t.pdfNoText, 'pdf-password': t.pdfPassword, 'pdf-copy-restricted': t.pdfRestricted, 'pdf-page-range': t.pdfPageRange, 'pdf-invalid': t.pdfInvalid, 'pdf-too-large': t.pdfTooLarge };
+      const errors: Record<string, string> = { oversized: t.oversized, 'pdf-no-text': t.pdfNoText, 'pdf-password': t.pdfPassword, 'pdf-copy-restricted': t.pdfRestricted, 'pdf-page-range': t.pdfPageRange, 'pdf-invalid': t.pdfInvalid, 'pdf-too-large': t.pdfTooLarge, 'pdf-local-restart': t.pdfLocalRestart, 'pdf-local-engine-missing': t.pdfLocalMissing, 'pdf-local-busy': t.pdfLocalBusy };
       if (controller.signal.aborted) setNotice(t.pdfCancelled);
       else setError(e instanceof PdfImportError ? `${t.pdfFailed} ${pdfErrorDetail(e)}` : errors[code] || t.importFailed);
     }
