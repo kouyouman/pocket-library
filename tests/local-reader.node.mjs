@@ -69,3 +69,11 @@ test('local mode rate limit resets after a minute', async () => {
   time = 60001;
   assert.equal((await handler(page())).status, 200);
 });
+
+test('local mode serves module workers as JavaScript when upstream sends octet-stream', async () => {
+  const handler = createLocalReader({ appFetch: async () => new Response('export const WorkerMessageHandler = {};', { headers: { 'Content-Type': 'application/octet-stream' } }) });
+  const response = await handler(new Request(origin + '/pocket-library/assets/pdf.worker.min-test.mjs'));
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('Content-Type'), /^text\/javascript/);
+  assert.match(await response.text(), /WorkerMessageHandler/);
+});

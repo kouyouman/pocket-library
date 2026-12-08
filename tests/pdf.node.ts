@@ -71,3 +71,14 @@ test('margin removal preserves body numbers and chapter headings', () => {
   const [result] = removePdfMargins([a]);
   assert.deepEqual(result.lines.map(line => line.text), ['第1話', '2026']);
 });
+
+test('PDF failures preserve the processing stage and safe diagnostic details', async () => {
+  const { PdfImportError, pdfErrorDetail } = await import('../src/lib/pdf-error.ts');
+  const engine = { getDocument: () => { throw new Error('Worker could not start'); } } as unknown as typeof pdfjs;
+  await assert.rejects(extractPdf(await fixture('novel-horizontal'), engine, options(), assets), error => {
+    assert.ok(error instanceof PdfImportError);
+    assert.equal(error.stage, 'open');
+    assert.match(pdfErrorDetail(error), /Worker could not start/);
+    return true;
+  });
+});

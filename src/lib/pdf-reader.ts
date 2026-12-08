@@ -1,3 +1,4 @@
+import { pdfError } from './pdf-error.ts';
 import type { getDocument } from 'pdfjs-dist';
 import { layoutPdfPage, pdfPageHtml, removePdfMargins, type PdfDirection, type PdfPageLayout, type PdfTextItem } from './pdf-layout.ts';
 import { xml } from './xml.ts';
@@ -22,15 +23,20 @@ export async function extractPdf(bytes: Uint8Array, engine: PdfEngine, options: 
   if (options.signal.aborted) throw abortError();
   if (!Number.isInteger(options.startPage) || options.startPage < 1 || (options.endPage !== undefined && (!Number.isInteger(options.endPage) || options.endPage < options.startPage))) throw new Error('pdf-page-range');
   if (!new TextDecoder('ascii').decode(bytes.subarray(0, 1024)).includes('%PDF-')) throw new Error('pdf-invalid');
-  const task = engine.getDocument({ data: bytes, ...assets, cMapPacked: true, isEvalSupported: false, useWasm: false, isOffscreenCanvasSupported: false, disableFontFace: true, useSystemFonts: false, stopAtErrors: true, enableXfa: false, verbosity: 0 });
+  let stage = 'open'; let currentPage: number | undefined;
+  let task;
+  try { task = engine.getDocument({ data: bytes, ...assets, cMapPacked: true, isEvalSupported: false, useWasm: false, isOffscreenCanvasSupported: false, disableFontFace: true, useSystemFonts: false, stopAtErrors: true, enableXfa: false, verbosity: 0 }); }
+  catch (error) { throw pdfError(error, stage); }
   const abort = () => { void task.destroy(); };
   options.signal.addEventListener('abort', abort, { once: true });
   try {
     const doc = await task.promise;
     const end = options.endPage ?? doc.numPages;
     if (options.startPage > doc.numPages || end > doc.numPages || end - options.startPage + 1 > 2000) throw new Error('pdf-page-range');
+    stage = 'permissions';
     const permissions = await doc.getPermissions();
     if (permissions && !permissions.includes(COPY_PERMISSION)) throw new Error('pdf-copy-restricted');
+    stage = 'metadata';
     const metadata = await doc.getMetadata().catch(() => undefined);
     const info = metadata?.info as Record<string, unknown> | undefined;
     const clean = (value: unknown) => typeof value === 'string' ? value.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 500) : undefined;
@@ -38,6 +44,7 @@ export async function extractPdf(bytes: Uint8Array, engine: PdfEngine, options: 
     const pages: PdfPageLayout[] = [];
     let count = 0; let characters = 0; let skippedPages = 0;
     const outlines = new Map<number, string>();
+    stage = 'outline';
     const outline = await doc.getOutline().catch(() => null);
     const pending = [...(outline || [])]; let bookmarks = 0;
     while (pending.length && bookmarks++ < 2000) {
@@ -53,21 +60,25 @@ export async function extractPdf(bytes: Uint8Array, engine: PdfEngine, options: 
     options.onProgress?.(0, end - options.startPage + 1);
     for (let number = options.startPage; number <= end; number++) {
       if (options.signal.aborted) throw abortError();
+      currentPage = number; stage = 'page';
       const page = await doc.getPage(number);
       try {
+        stage = 'text';
         const content = await page.getTextContent();
         const items = content.items.filter((item): item is PdfTextItem => 'str' in item);
         characters += items.reduce((n, item) => n + item.str.length, 0);
         if (characters > 20 * 1024 * 1024 || items.length > 50000) throw new Error('pdf-too-large');
         const viewport = page.getViewport({ scale: 1 });
+        stage = 'layout';
         const layout = layoutPdfPage({ page: number, width: viewport.width, height: viewport.height, viewport: viewport.transform, items, styles: content.styles }, options.direction);
         if (!layout.lines.length) skippedPages++;
         pages.push(layout);
-      } finally { page.cleanup(); }
+      } finally { try { page.cleanup(); } catch { /* Keep the original extraction error when a page was destroyed. */ } }
       options.onProgress?.(++count, end - options.startPage + 1);
       await new Promise(resolve => setTimeout(resolve, 0));
     }
     if (!characters) throw new Error('pdf-no-text');
+    stage = 'paragraphs'; currentPage = undefined;
     const cleaned = options.removeMargins ? removePdfMargins(pages) : pages;
     const html = cleaned.map(page => {
       const heading = outlines.get(page.page);
@@ -82,9 +93,9 @@ export async function extractPdf(bytes: Uint8Array, engine: PdfEngine, options: 
     const name = error instanceof Error ? error.name : '';
     if (name === 'PasswordException') throw new Error('pdf-password');
     if (name === 'InvalidPDFException' || name === 'MissingPDFException') throw new Error('pdf-invalid');
-    throw error;
+    throw pdfError(error, stage, currentPage);
   } finally {
     options.signal.removeEventListener('abort', abort);
-    await task.destroy();
+    await task.destroy().catch(() => {});
   }
 }

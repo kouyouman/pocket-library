@@ -8,6 +8,7 @@ import { plainText, renderContent } from './lib/content';
 import { makeCover } from './lib/cover';
 import { epubFilename, generateEpub } from './lib/epub';
 import { downloadBlob } from './lib/download';
+import { PdfImportError, pdfError, pdfErrorDetail } from './lib/pdf-error';
 import PdfImportSettings, { defaultPdfSettings } from './components/PdfImportSettings';
 import SourcePicker from './components/SourcePicker';
 import KakuyomuImport from './components/KakuyomuImport';
@@ -114,7 +115,7 @@ export default function App() {
         let result: ReturnType<typeof importContent>;
         if (/\.pdf$/i.test(file.name)) {
           setPdfProgress({ name: file.name, done: 0, total: 0 });
-          const { importPdf } = await import('./lib/pdf');
+          const { importPdf } = await import('./lib/pdf').catch(error => { throw pdfError(error, 'import-module'); });
           const imported = await importPdf(await file.arrayBuffer(), file.name.replace(/\.[^.]+$/, ''), source, {
             direction: pdfSettings.direction, startPage: Number(pdfSettings.start), endPage: pdfSettings.end.trim() ? Number(pdfSettings.end) : undefined,
             removeMargins: pdfSettings.removeMargins, signal: controller.signal,
@@ -136,7 +137,7 @@ export default function App() {
       const code = e instanceof Error ? e.message : '';
       const errors: Record<string, string> = { oversized: t.oversized, 'pdf-no-text': t.pdfNoText, 'pdf-password': t.pdfPassword, 'pdf-copy-restricted': t.pdfRestricted, 'pdf-page-range': t.pdfPageRange, 'pdf-invalid': t.pdfInvalid, 'pdf-too-large': t.pdfTooLarge };
       if (controller.signal.aborted) setNotice(t.pdfCancelled);
-      else setError(errors[code] || t.importFailed);
+      else setError(e instanceof PdfImportError ? `${t.pdfFailed} ${pdfErrorDetail(e)}` : errors[code] || t.importFailed);
     }
     finally { setBusy(null); setPdfProgress(undefined); pdfController.current = undefined; if (fileRef.current) fileRef.current.value = ''; }
   }

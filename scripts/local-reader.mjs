@@ -49,7 +49,8 @@ export function createLocalReader({ origin = 'http://127.0.0.1:8787', upstream =
         } finally { reader.releaseLock(); }
       }
       let body = Buffer.concat(chunks);
-      const contentType = response.headers.get('Content-Type') || 'application/octet-stream';
+      // Module workers require a JavaScript MIME type, even if the static host sends octet-stream.
+      const contentType = /\.m?js$/.test(path) ? 'text/javascript; charset=utf-8' : response.headers.get('Content-Type') || 'application/octet-stream';
       if (path === APP_PATH + 'index.html') {
         if (!/^text\/html(?:;|$)/i.test(contentType)) return json(502, { error: 'invalid-app-page' });
         // The local origin has its own storage. Configure older published app versions too.
