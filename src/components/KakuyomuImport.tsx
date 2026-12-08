@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Locale } from '../types';
 import type { KakuyomuWork } from '../adapters/kakuyomu-parser';
 import { apiBase } from '../lib/kakuyomu-url';
-import { importKakuyomuEpisodes, loadKakuyomuWork, type ImportProgress, type ImportedKakuyomuBook } from '../lib/kakuyomu-client';
+import { KakuyomuRequestError, importKakuyomuEpisodes, loadKakuyomuWork, type ImportProgress, type ImportedKakuyomuBook } from '../lib/kakuyomu-client';
 import { episodeCache } from '../lib/storage';
 
 const words = {
@@ -29,6 +29,10 @@ const words = {
 function errorText(error: unknown, locale: Locale): string {
   const code = error instanceof Error ? error.message : '';
   const ja: Record<string, string> = {
+    'api-connection-failed': '取得APIに接続できません。下の接続設定のURLと、CloudflareのALLOWED_ORIGINSを確認してください。',
+    'source-unavailable': '取得APIには接続できましたが、カクヨムからページを取得できませんでした。',
+    'invalid-api-response': '取得APIから想定外の応答が返りました。接続先のURLを確認してください。',
+    'invalid-content-type': 'カクヨムから本文ページ以外の応答が返りました。',
     'book-too-large': '本文が大きいため、取り込む話の範囲を分けてください。',
     'local-save-failed': '現在の本を端末に保存できませんでした。EPUBを保管してから再度取り込んでください。',
     'invalid-kakuyomu-url': 'カクヨムの作品URLを入力してください。', 'invalid-api-url': '取得APIの正しいHTTPS URLを入力してください。',
@@ -40,6 +44,10 @@ function errorText(error: unknown, locale: Locale): string {
     'too-large': 'ページが大きすぎるため取得できませんでした。', 'no-episodes-selected': '取り込む話を選択してください。',
   };
   const en: Record<string, string> = {
+    'api-connection-failed': 'Could not reach the retrieval API. Check the endpoint below and Cloudflare ALLOWED_ORIGINS.',
+    'source-unavailable': 'The API was reached, but could not retrieve the page from Kakuyomu.',
+    'invalid-api-response': 'Unexpected API response. Check the endpoint URL.',
+    'invalid-content-type': 'Kakuyomu returned a response other than an HTML page.',
     'book-too-large': 'This selection is too large. Import a smaller range of episodes.',
     'local-save-failed': 'Could not save your current book. Keep an EPUB copy before importing another work.',
     'invalid-kakuyomu-url': 'Enter a Kakuyomu work URL.', 'invalid-api-url': 'Enter a valid HTTPS API URL.',
@@ -49,7 +57,8 @@ function errorText(error: unknown, locale: Locale): string {
     'origin-not-allowed': 'Check the retrieval API connection settings.', 'rate-limiter-unconfigured': 'Retrieval API setup is incomplete.',
     'request-timeout': 'Request timed out. Resume to reuse cached episodes.', 'too-large': 'The page is too large to retrieve.', 'no-episodes-selected': 'Select at least one episode.',
   };
-  return (locale === 'ja' ? ja : en)[code] || (locale === 'ja' ? '接続できませんでした。接続先・ネットワークと公式ページの表示を確認してください。' : 'Could not connect. Check your connection, endpoint and the official page.');
+  const detail = error instanceof KakuyomuRequestError ? ` [${code}${error.status ? ` / API HTTP ${error.status}` : ''}${error.upstreamStatus ? ` / Kakuyomu HTTP ${error.upstreamStatus}` : ''}]` : '';
+  return ((locale === 'ja' ? ja : en)[code] || (locale === 'ja' ? '接続できませんでした。接続先・ネットワークと公式ページの表示を確認してください。' : 'Could not connect. Check your connection, endpoint and the official page.')) + detail;
 }
 
 interface Props { locale: Locale; url: string; onUrlChange: (url: string) => void; onImport: (result: ImportedKakuyomuBook) => Promise<void>; disabled: boolean }
@@ -102,7 +111,7 @@ export default function KakuyomuImport({ locale, url, onUrlChange, onImport, dis
       <button className="secondary full" disabled={!!busy || disabled || !url.trim()}>{busy === 'toc' ? t.loading : `${t.load} →`}</button>
     </form>
     <p className="hint">{t.vertical}</p>
-    <details className="connection-settings" open={!base}><summary>{t.connection}</summary><label>{t.api}<input type="url" value={draftBase} placeholder="https://pocket-library-kakuyomu.…workers.dev" disabled={!!busy} onChange={e => setDraftBase(e.target.value)}/></label><button onClick={saveConnection} disabled={!!busy || !draftBase.trim()}>{t.save}</button>{!base && <p className="hint">{t.setup}</p>}</details>
+    <details className="connection-settings" open={!base || !!error}><summary>{t.connection}</summary><label>{t.api}<input type="url" value={draftBase} placeholder="https://pocket-library-kakuyomu.…workers.dev" disabled={!!busy} onChange={e => setDraftBase(e.target.value)}/></label><button onClick={saveConnection} disabled={!!busy || !draftBase.trim()}>{t.save}</button>{!base && <p className="hint">{t.setup}</p>}</details>
     {work && <section className="remote-work" aria-label={locale === 'ja' ? '取得した作品' : 'Retrieved work'}>
       <h3>{work.title}</h3><p className="hint">{work.author} · {work.episodes.length} {t.episodes}</p>
       <div className="selection-actions"><button className="text-button" disabled={!!busy} onClick={() => setWork({ ...work, episodes: work.episodes.map(e => ({ ...e, selected: true })) })}>{t.all}</button><span>/</span><button className="text-button" disabled={!!busy} onClick={() => setWork({ ...work, episodes: work.episodes.map(e => ({ ...e, selected: false })) })}>{t.none}</button><span className="remote-count">{selected} {t.chosen}</span></div>

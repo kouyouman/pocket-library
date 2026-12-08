@@ -46,6 +46,16 @@ describe('Kakuyomu request and resume', () => {
     expect(await requestKakuyomuPage('https://api.example', workUrl + '?utm_source=test', new AbortController().signal)).toBe(toc);
     expect(mock).toHaveBeenCalledWith('https://api.example/page', expect.objectContaining({ method: 'POST', credentials: 'omit', body: JSON.stringify({ url: workUrl }) }));
   });
+  it('distinguishes an upstream HTTP failure from an API connection failure', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: 'source-unavailable', upstreamStatus: 403 }, { status: 502 })));
+    await expect(requestKakuyomuPage('https://api.example', workUrl, new AbortController().signal)).rejects.toMatchObject({ message: 'source-unavailable', status: 502, upstreamStatus: 403 });
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
+    await expect(requestKakuyomuPage('https://api.example', workUrl, new AbortController().signal)).rejects.toMatchObject({ message: 'api-connection-failed' });
+  });
+  it('reports a non-JSON gateway response with its HTTP status', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('<h1>Gateway error</h1>', { status: 503 })));
+    await expect(requestKakuyomuPage('https://api.example', workUrl, new AbortController().signal)).rejects.toMatchObject({ message: 'invalid-api-response', status: 503 });
+  });
   it('reuses cached text and fetches only a missing episode sequentially', async () => {
     vi.useFakeTimers();
     const mock = vi.fn(async () => Response.json({ url: two, html: body })); vi.stubGlobal('fetch', mock);

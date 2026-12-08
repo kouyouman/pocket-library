@@ -20,6 +20,13 @@ export function abortableDelay(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+export class KakuyomuRequestError extends Error {
+  constructor(code: string, readonly status?: number, readonly upstreamStatus?: number) {
+    super(code);
+    this.name = 'KakuyomuRequestError';
+  }
+}
+
 export async function requestKakuyomuPage(base: string, value: string, signal: AbortSignal): Promise<string> {
   const url = parseKakuyomuUrl(value).url;
   const endpoint = apiBase(base);
@@ -30,13 +37,17 @@ export async function requestKakuyomuPage(base: string, value: string, signal: A
   const timeout = setTimeout(() => controller.abort(), 20000);
   try {
     const response = await fetch(`${endpoint}/page`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }), credentials: 'omit', signal: controller.signal });
-    const result = await response.json() as { error?: string; url?: string; html?: string };
-    if (!response.ok) throw new Error(result.error || 'source-unavailable');
+    let result: { error?: string; url?: string; html?: string; upstreamStatus?: number };
+    try { result = await response.json(); }
+    catch { throw new KakuyomuRequestError('invalid-api-response', response.status); }
+    if (!result || typeof result !== 'object') throw new KakuyomuRequestError('invalid-api-response', response.status);
+    if (!response.ok) throw new KakuyomuRequestError(typeof result.error === 'string' ? result.error : 'source-unavailable', response.status, typeof result.upstreamStatus === 'number' ? result.upstreamStatus : undefined);
     if (result.url !== url || typeof result.html !== 'string' || result.html.length > 5 * 1024 * 1024) throw new Error('invalid-response');
     return result.html;
   } catch (error) {
     if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
     if (controller.signal.aborted) throw new Error('request-timeout');
+    if (error instanceof TypeError) throw new KakuyomuRequestError('api-connection-failed');
     throw error;
   } finally { clearTimeout(timeout); signal.removeEventListener('abort', abort); }
 }
