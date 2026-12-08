@@ -2,7 +2,7 @@
 
 XTEINK X3 / CrossPoint Reader向けのEPUB3変換アプリ。React・Vite・TypeScript・JSZipを使用します。v0.2では **カクヨムの作品URL → 話の選択 → 縦書きEPUB** に開発を集中しています。
 
-取得画面とWorkerのコードは実装済みです。GitHub PagesとCloudflare Workersへのデプロイ、実サイト・iPhone・X3での動作確認はまだ完了していません。検証状況は [docs/validation.md](docs/validation.md) に記録しています。
+GitHub Pagesへの公開・CIテストとCloudflare Workersの公開は完了しました。実環境ではCloudflareからカクヨムのrobots.txtへのアクセスが403となるため、この経路のURL取得は利用できていません。Macから取得するローカル起動を追加しました。Mac経由の実サイト取得・iPhone・X3での動作確認は未完了です。検証状況は [docs/validation.md](docs/validation.md) に記録しています。
 
 ## 起動
 
@@ -16,6 +16,20 @@ npm run dev
 表示された `http://localhost:5173` を開きます。初回インストールにはネットワーク接続が必要です。生成される `package-lock.json` をコミットし、以降は `npm ci` を使ってください。
 
 ローカルファイル・貼り付けによる変換には取得APIは不要です。TXT / HTML / XHTML / Markdownを取り込み、作品名・著者名・章の順番と選択を編集して「EPUBを生成」→「EPUBをダウンロード」で保存します。
+
+## Cloudflare経由で403になる場合：Macから起動
+
+このフォルダの **`Pocket Library.command` をFinderでダブルクリック**します。Node.js 22.12以上が必要です。追加のnpmインストールやCloudflare設定は不要です。
+
+Safari等で `http://127.0.0.1:8787/pocket-library/` が開きます。同じ作品URLを入力し、「作品・話一覧を取得」を押してください。取得APIは自動でこのMacへ切り替わります。終了するときは起動したターミナルでControl + Cを押します。コマンドから起動する場合：
+
+```sh
+npm run local:reader
+```
+
+画面・静的ファイルは既存のGitHub Pagesから読み込み、カクヨムへの通信はMacから直接行います。外部にサーバーを公開せず、127.0.0.1のみで待ち受けます。robots確認・Origin検証・30回/分の制限・応答サイズ制限は共通です。Macからの通信も403になる場合はその時点で停止します。
+
+このモードはMac用です。iPhone単独の自動取得は解決していません。作成したEPUBをiPhoneやX3へ転送できます。ローカル画面と公開サイトの本棚は保存先が別で、自動同期しません。ローカル画面にはオフラインキャッシュを登録せず、起動時にはGitHub Pagesへの接続が必要です。
 
 ## カクヨムの取り込み
 

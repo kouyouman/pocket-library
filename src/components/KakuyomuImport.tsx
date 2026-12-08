@@ -5,6 +5,8 @@ import { apiBase } from '../lib/kakuyomu-url';
 import { KakuyomuRequestError, importKakuyomuEpisodes, loadKakuyomuWork, type ImportProgress, type ImportedKakuyomuBook } from '../lib/kakuyomu-client';
 import { episodeCache } from '../lib/storage';
 
+const localReader = location.hostname === '127.0.0.1' && location.port === '8787';
+
 const words = {
   ja: {
     url: 'カクヨムの作品URL', load: '作品・話一覧を取得', loading: '話一覧を取得中…',
@@ -57,14 +59,15 @@ function errorText(error: unknown, locale: Locale): string {
     'origin-not-allowed': 'Check the retrieval API connection settings.', 'rate-limiter-unconfigured': 'Retrieval API setup is incomplete.',
     'request-timeout': 'Request timed out. Resume to reuse cached episodes.', 'too-large': 'The page is too large to retrieve.', 'no-episodes-selected': 'Select at least one episode.',
   };
+  const localAdvice = error instanceof KakuyomuRequestError && error.stage === 'robots' && error.upstreamStatus === 403 && !localReader ? (locale === 'ja' ? ' サーバー経由の確認が拒否されました。Macではフォルダ内の「Pocket Library.command」を起動して取り込めます。ローカルからの通信も拒否される場合は停止します。' : ' Server-side verification was refused. On Mac, launch Pocket Library.command in the project folder. Local requests also stop if refused.') : '';
   const detail = error instanceof KakuyomuRequestError ? ` [${code}${error.status ? ` / API HTTP ${error.status}` : ''}${error.upstreamStatus ? ` / Kakuyomu HTTP ${error.upstreamStatus}` : ''}${error.stage ? ` / ${error.stage}` : ''}${error.reason ? ` / ${error.reason}` : ''}]` : '';
-  return ((locale === 'ja' ? ja : en)[code] || (locale === 'ja' ? '接続できませんでした。接続先・ネットワークと公式ページの表示を確認してください。' : 'Could not connect. Check your connection, endpoint and the official page.')) + detail;
+  return ((locale === 'ja' ? ja : en)[code] || (locale === 'ja' ? '接続できませんでした。接続先・ネットワークと公式ページの表示を確認してください。' : 'Could not connect. Check your connection, endpoint and the official page.')) + localAdvice + detail;
 }
 
 interface Props { locale: Locale; url: string; onUrlChange: (url: string) => void; onImport: (result: ImportedKakuyomuBook) => Promise<void>; disabled: boolean }
 export default function KakuyomuImport({ locale, url, onUrlChange, onImport, disabled }: Props) {
   const t = words[locale];
-  const [base, setBase] = useState(() => { try { return localStorage.getItem('pocket-kakuyomu-api') || import.meta.env.VITE_KAKUYOMU_API_URL || ''; } catch { return import.meta.env.VITE_KAKUYOMU_API_URL || ''; } });
+  const [base, setBase] = useState(() => { try { return (localReader ? location.origin : '') || localStorage.getItem('pocket-kakuyomu-api') || import.meta.env.VITE_KAKUYOMU_API_URL || ''; } catch { return import.meta.env.VITE_KAKUYOMU_API_URL || ''; } });
   const [draftBase, setDraftBase] = useState(base);
   const [work, setWork] = useState<KakuyomuWork>();
   const [busy, setBusy] = useState<'toc' | 'text' | null>(null);
@@ -111,6 +114,7 @@ export default function KakuyomuImport({ locale, url, onUrlChange, onImport, dis
       <button className="secondary full" disabled={!!busy || disabled || !url.trim()}>{busy === 'toc' ? t.loading : `${t.load} →`}</button>
     </form>
     <p className="hint">{t.vertical}</p>
+    {localReader && <p className="hint" role="status">{locale === 'ja' ? 'Macから直接取得するモードです。Cloudflareは経由しません。本棚は公開サイトとは別に、このブラウザへ保存します。' : 'Retrieving from this Mac directly. Books are stored separately from the public site.'}</p>}
     <details className="connection-settings" open={!base || !!error}><summary>{t.connection}</summary><label>{t.api}<input type="url" value={draftBase} placeholder="https://pocket-library-kakuyomu.…workers.dev" disabled={!!busy} onChange={e => setDraftBase(e.target.value)}/></label><button onClick={saveConnection} disabled={!!busy || !draftBase.trim()}>{t.save}</button>{!base && <p className="hint">{t.setup}</p>}</details>
     {work && <section className="remote-work" aria-label={locale === 'ja' ? '取得した作品' : 'Retrieved work'}>
       <h3>{work.title}</h3><p className="hint">{work.author} · {work.episodes.length} {t.episodes}</p>

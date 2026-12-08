@@ -12,7 +12,8 @@
     "test:e2e": "playwright test",
     "check": "npm run test && npm run build",
     "test:unit": "vitest run",
-    "test:network": "node --experimental-strip-types --test tests/network.node.ts",
+    "test:network": "node --experimental-strip-types --test tests/network.node.ts tests/local-reader.node.mjs",
+    "local:reader": "node --experimental-strip-types scripts/local-reader.mjs --open",
     "worker:dev": "wrangler dev --config worker/wrangler.jsonc --port 8787",
     "worker:deploy": "wrangler deploy --config worker/wrangler.jsonc"
   },
